@@ -90,6 +90,7 @@ def _model(ssp, observation, alpha_spec):
             "log_total_mass": Fixed(10.0),
         },
         met={
+            "type": "delta",
             "logzsol": Fixed(-0.3),
             **({"alpha_fe": alpha_spec} if alpha_spec is not None else {}),
         },

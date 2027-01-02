@@ -76,7 +76,7 @@ def _build(obs, approx, combine):
             tengri.load_ssp("mist_c3k_hr_chabrier_wNE"),
             observation=obs,
             sfh={"type": "table"},
-            met={"logzsol": Uniform(-2.0, 0.4)},
+            met={"type": "delta", "logzsol": Uniform(-2.0, 0.4)},
             neb=neb,
             dust_attenuation={
                 "law": "power_law",

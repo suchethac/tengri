@@ -133,7 +133,7 @@ def _build_broad(ssp, band, z, tau_bc, tau_diff, sfh, logU, logZ, approx):
         ssp_data=ssp,
         observation=obs,
         sfh={"type": "delayed", "tau_gyr": Fixed(tau_gyr), "age_frac": Fixed(age_frac)},
-        met={"logzsol": Fixed(logZ)},
+        met={"type": "delta", "logzsol": Fixed(logZ)},
         redshift=Fixed(z),
         neb={"type": "cue", "ionizing_combine": "per_age", "logU": Fixed(logU)},
         dust_attenuation={

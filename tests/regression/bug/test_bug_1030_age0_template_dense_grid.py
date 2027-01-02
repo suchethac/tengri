@@ -66,7 +66,7 @@ def _old_snorm_model(ssp):
             "log_total_mass": Fixed(10.0),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",

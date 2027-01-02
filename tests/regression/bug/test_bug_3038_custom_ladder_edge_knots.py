@@ -98,7 +98,7 @@ def _sed(ssp, edges):
     model = SEDModel.build(
         ssp_data=ssp,
         sfh=sfh,
-        met={"logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(-0.5), "all_params": Fixed(DEFAULT)},
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",

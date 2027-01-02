@@ -287,6 +287,7 @@ def test_agn_log_ledd_in_the_disc_group_is_a_config_error(disc, value):
                 "disc": {"type": disc, "log_ledd": value},
                 "nlr": {"type": "synthesizer_spectra"},
             },
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
     message = str(err.value)
     assert "agn_log_lbol" in message and "agn_log_mbh" in message
@@ -302,6 +303,7 @@ def test_agn_log_ledd_on_the_flat_form_is_a_config_error(disc):
             agn_nlr_block="synthesizer_spectra",
             agn_log_ledd=Uniform(-2.0, 0.0),
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
         )
 
 
@@ -317,6 +319,7 @@ def test_a_wildcard_does_not_trip_the_refusal(disc):
             "nlr": {"type": "synthesizer_spectra"},
             "blr": {"type": "synthesizer_spectra"},
         },
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     assert "agn_log_ledd" not in spec.free_params
 
@@ -334,6 +337,7 @@ def test_agn_log_ledd_is_still_an_input_where_the_disc_does_not_derive_it(disc):
             "disc": {"type": disc, "log_ledd": Uniform(-3.0, -1.97)},
             "nlr": {"type": "synthesizer_spectra"},
         },
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     assert "agn_log_ledd" in spec.free_params
     flat = Parameters(
@@ -342,6 +346,7 @@ def test_agn_log_ledd_is_still_an_input_where_the_disc_does_not_derive_it(disc):
         agn_nlr_block="synthesizer_spectra",
         agn_log_ledd=Uniform(-3.0, -1.97),
         redshift=Fixed(0.1),
+        mean_sfh_type=["dpl", "field"],
     )
     assert "agn_log_ledd" in flat.free_params
 

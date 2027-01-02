@@ -120,7 +120,7 @@ _BLR_COVERING_FRACTION_DEFAULT = 0.1
 def _load_fe2_templates():
     """Load UV and optical Fe II templates from data files.
 
-    Templates are sourced from PyQSOFit (Temple, Hewett & Banerji 2021),
+    Templates are sourced from PyQSOFit (Guo, Shen & Wang 2018),
     which curates UV Fe II from Vestergaard & Wilkes 2001 and Tsuzuki+2006,
     and optical Fe II from Boroson & Green 1992.
 
@@ -498,7 +498,7 @@ def _fe2_pseudo_continuum(
 ) -> jnp.ndarray:
     """Fe II pseudo-continuum from tabulated templates.
 
-    Uses empirical Fe II templates from PyQSOFit (Temple, Hewett & Banerji 2021),
+    Uses empirical Fe II templates from PyQSOFit (Guo, Shen & Wang 2018),
     which combine:
 
     - UV (1200–3500 Å): Vestergaard & Wilkes 2001 + Tsuzuki+2006
@@ -561,7 +561,7 @@ def _fe2_pseudo_continuum(
     References
     ----------
 
-    - Temple, M. J., Hewett, P. C., & Banerji, M. 2021, MNRAS, 508, 737
+    - Guo, H., Shen, Y., & Wang, S. 2018, PyQSOFit, ascl:1809.008
     - Vestergaard, M., & Wilkes, B. J. 2001, ApJS, 134, 1 (UV Fe II)
     - Tsuzuki, Y., et al. 2006, ApJ, 650, 57 (UV/optical Fe II)
     - Boroson, T. A., & Green, R. F. 1992, ApJS, 80, 109 (optical Fe II)

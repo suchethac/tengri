@@ -423,7 +423,7 @@ def _grid_model(redshift, z_range=None):
             ssp_data=_fsps(),
             observation=Observation(photometry=Photometry.from_names(_BANDS_OPT)),
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
             neb=neb,
             dust_attenuation={"type": "none"},
             dust_emission={"type": "none"},

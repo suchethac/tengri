@@ -72,13 +72,14 @@ class TestParametersAutoInfer:
     """End-to-end: passing the right priors should pick the right mode."""
 
     def test_default_is_delta(self):
-        spec = Parameters(met_logzsol=Fixed(-0.3))
+        spec = Parameters(met_logzsol=Fixed(-0.3), mean_sfh_type=["dpl", "field"])
         assert spec.met_mode == "delta"
 
     def test_ramp_inferred_from_zero_and_final(self):
         spec = Parameters(
             met_logzsol_0=Uniform(-2.0, 0.2),
             met_logzsol_final=Uniform(-2.0, 0.2),
+            mean_sfh_type=["dpl", "field"],
         )
         assert spec.met_mode == "ramp"
         assert spec.evolving_metallicity is True
@@ -86,12 +87,14 @@ class TestParametersAutoInfer:
     def test_chem_evol_inferred_from_chem_keys(self):
         # chem_evol derives Z(t) from SFH, so met_logzsol is intentionally
         # absent from the valid-param list under this mode.
-        spec = Parameters(chem_yield=Fixed(0.03))
+        spec = Parameters(chem_yield=Fixed(0.03), mean_sfh_type=["dpl", "field"])
         assert spec.met_mode == "chem_evol"
         assert spec.chem_evol is True
 
     def test_explicit_overrides_inference(self):
-        spec = Parameters(met_mode="delta", met_logzsol=Fixed(-0.3))
+        spec = Parameters(
+            met_mode="delta", met_logzsol=Fixed(-0.3), mean_sfh_type=["dpl", "field"]
+        )
         assert spec.met_mode == "delta"
 
     def test_explicit_conflicting_with_keys_raises(self):
@@ -100,6 +103,7 @@ class TestParametersAutoInfer:
                 met_mode="delta",
                 met_logzsol_0=Uniform(-2.0, 0.2),
                 met_logzsol_final=Uniform(-2.0, 0.2),
+                mean_sfh_type=["dpl", "field"],
             )
 
     def test_legacy_evolving_metallicity_flag_still_works(self):
@@ -107,9 +111,10 @@ class TestParametersAutoInfer:
             evolving_metallicity=True,
             met_logzsol_0=Uniform(-2.0, 0.2),
             met_logzsol_final=Uniform(-2.0, 0.2),
+            mean_sfh_type=["dpl", "field"],
         )
         assert spec.met_mode == "ramp"
 
     def test_legacy_chem_evol_flag_still_works(self):
-        spec = Parameters(chem_evol=True)
+        spec = Parameters(chem_evol=True, mean_sfh_type=["dpl", "field"])
         assert spec.met_mode == "chem_evol"

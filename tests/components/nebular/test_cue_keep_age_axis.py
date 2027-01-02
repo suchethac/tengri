@@ -206,7 +206,7 @@ def _whole_model(keep: bool):
         approx=WavePrecomp(n_subbands=5),
         redshift=Fixed(0.15),
         sfh={"type": "delayed_bq", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
-        met={"logzsol": Uniform(-1.0, 0.2)},
+        met={"type": "delta", "logzsol": Uniform(-1.0, 0.2)},
         dust_attenuation=_WHOLE_TWO,
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
         neb={

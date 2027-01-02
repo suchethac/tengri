@@ -14170,7 +14170,9 @@ class SEDModel(_ModelRuntime):
            wildcard or default. Use short forms (``'beta'`` in sfh, ``'tau_bc'`` in
            dust) for readability.
 
-        **Core groups with defaults:** ``sfh``, ``met``, ``dust_attenuation``,
+        **Required group:** ``sfh``.
+
+        **Core groups that may be left out:** ``met``, ``dust_attenuation``,
         ``dust_emission``, ``redshift``.
 
         **Optional groups (OFF by default):** ``neb``, ``shock``, ``agn``, ``igm``,
@@ -14181,7 +14183,7 @@ class SEDModel(_ModelRuntime):
         ----------
         ssp_data : SSPData
             Pre-loaded SSP grid (from :func:`load_ssp_data`).
-        sfh : dict, optional
+        sfh : dict
             Star-formation history. Keys: ``'type'`` (required; e.g., ``'dpl'``,
             ``'delayed_tau'``, ``'field'``), ``'age_kernel'`` ('cic' or 'dsps'),
             ``'bin_edges_gyr'`` (for non-parametric), ``'all_params'``, and

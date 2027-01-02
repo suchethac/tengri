@@ -187,7 +187,7 @@ def test_edge_knots_close_the_post_starburst_formed_mass(synthetic_ssp_wide, sfh
     }
     model = SEDModel.build(
         ssp_data=synthetic_ssp_wide,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh=sfh,
         dust_attenuation={
             "law": "power_law",

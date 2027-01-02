@@ -4,7 +4,7 @@ components."""
 
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.sed_model_component import _REGISTRY
 
 pytestmark = pytest.mark.contract
@@ -41,7 +41,10 @@ class TestBuildResolverDustAttenuation:
             ValueError, match=r"Unknown dust_attenuation type|is a dust attenuation \*law\*"
         ):
             SEDModel.build(
-                ssp_data=ssp_data_bc03, dust_attenuation={"type": law}, redshift=Fixed(0.1)
+                ssp_data=ssp_data_bc03,
+                dust_attenuation={"type": law},
+                redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     @pytest.mark.parametrize("law", ["calzetti", "smc", "cardelli", "salim"])
@@ -52,6 +55,7 @@ class TestBuildResolverDustAttenuation:
             ssp_data=ssp_data_bc03,
             dust_attenuation={"type": "two_component", "law": law, "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model is not None
         assert model._dust_law_bc == law
@@ -87,6 +91,7 @@ class TestBuildResolverDustEmission:
                 },
                 dust_emission={"type": emission},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
         except (FileNotFoundError, OSError) as exc:
             pytest.skip(f"{emission!r} template not on disk: {exc}")
@@ -113,6 +118,7 @@ class TestBuildResolverDustEmission:
                 dust_attenuation={"type": "two_component", "law": "power_law"},
                 dust_emission={"type": component_name},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
 
@@ -149,6 +155,7 @@ class TestBuildResolverNebular:
                 ssp_data=ssp_data_bc03,
                 neb={"type": "cue", "ionizing_combine": "per_age"},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
         except FileNotFoundError as exc:
             pytest.skip(f"cue weights not on disk: {exc}")
@@ -165,6 +172,7 @@ class TestBuildResolverNebular:
                 ssp_data=ssp_data_bc03,
                 neb={"type": "cloudy"},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
         except FileNotFoundError as exc:
             pytest.skip(f"cloudy grid not on disk: {exc}")
@@ -180,6 +188,7 @@ class TestBuildResolverNebular:
             ssp_data=ssp_data_bc03,
             neb={"type": "cb19"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         _assert_nebular_backend(model, "cb19")
 
@@ -194,6 +203,7 @@ class TestBuildResolverAGNTorus:
             ssp_data=ssp_data_bc03,
             agn={"type": "composable", "torus": {"type": "skirtor"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model is not None
 
@@ -204,6 +214,7 @@ class TestBuildResolverAGNTorus:
             ssp_data=ssp_data_bc03,
             agn={"type": "composable", "torus": {"type": "silva04"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model is not None
 
@@ -214,6 +225,7 @@ class TestBuildResolverAGNTorus:
             ssp_data=ssp_data_bc03,
             agn={"type": "composable", "torus": {"type": "cat3d_wind"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model is not None
 
@@ -234,6 +246,7 @@ class TestBuildResolverAGNDisc:
             ssp_data=ssp_data_bc03,
             agn={"type": "composable", "disc": {"type": "kubota_done"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
     def test_agn_disc_powerlaw(self, ssp_data_bc03):
@@ -242,4 +255,5 @@ class TestBuildResolverAGNDisc:
             ssp_data=ssp_data_bc03,
             agn={"type": "composable", "disc": {"type": "powerlaw"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )

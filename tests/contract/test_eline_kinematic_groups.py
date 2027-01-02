@@ -519,7 +519,7 @@ def test_eline_broad_is_retired_with_a_pointer():
     from tengri import Parameters
 
     with pytest.raises(ValueError, match="LineTreatment\\(kinematics"):
-        Parameters(eline_mode="marginalized", eline_broad=True)
+        Parameters(eline_mode="marginalized", eline_broad=True, mean_sfh_type=["dpl", "field"])
 
 
 def test_bad_group_fails_at_spectroscopy_construction():

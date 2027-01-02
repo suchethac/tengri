@@ -106,7 +106,7 @@ DUST = {
     "tau_diff": Fixed(0.15),
     "all_params": Fixed(DEFAULT),
 }
-MET = {"logzsol": Fixed(-0.3), "all_params": Fixed(DEFAULT)}
+MET = {"type": "delta", "logzsol": Fixed(-0.3), "all_params": Fixed(DEFAULT)}
 ONSET_FRAC = ONSET_GYR / float(age_at_z(Z))  # onset as a fraction of the age of the universe
 
 

@@ -102,7 +102,7 @@ _WAVE = np.array([1100.0 * 8.0])
     [
         lambda: parse_groups(sfh=_SFH, igm={"all_params": Fixed(DEFAULT)}, redshift=Fixed(7.0)),
         lambda: parse_groups(sfh=_SFH, igm={"patchy": True}, redshift=Fixed(7.0)),
-        lambda: Parameters(redshift=Fixed(7.0), apply_igm=True),
+        lambda: Parameters(redshift=Fixed(7.0), apply_igm=True, mean_sfh_type=["dpl", "field"]),
         lambda: igm_absorption(_WAVE, 7.0),
         lambda: igm_mean_transmission(_WAVE, 7.0),
         lambda: igm_parametric_factor(_WAVE, 7.0),
@@ -120,7 +120,7 @@ def test_an_unnamed_igm_model_raises_and_lists_the_models(call):
 
 def test_leaving_igm_out_still_means_no_igm():
     assert not parse_groups(sfh=_SFH, redshift=Fixed(7.0)).apply_igm
-    assert not Parameters(redshift=Fixed(7.0)).apply_igm
+    assert not Parameters(mean_sfh_type="dpl", redshift=Fixed(7.0)).apply_igm
 
 
 def test_the_recipes_name_their_igm_model():

@@ -236,19 +236,29 @@ def test_nitrogen_key_is_cue_only_and_round_trips():
     from tengri.config.exceptions import ConfigError
 
     with pytest.raises(ConfigError, match="cue"):
-        parse_groups(redshift=Fixed(0.1), neb={"type": "cloudy", "nitrogen": "nicholls17"})
+        parse_groups(
+            redshift=Fixed(0.1),
+            neb={"type": "cloudy", "nitrogen": "nicholls17"},
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
     with pytest.raises(ConfigError, match="nicholls17"):
         parse_groups(
             redshift=Fixed(0.1),
             neb={"type": "cue", "ionizing_combine": "per_age", "nitrogen": "bogus"},
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
 
     spec = parse_groups(
         redshift=Fixed(0.1),
         neb={"type": "cue", "ionizing_combine": "per_age", "nitrogen": "nicholls17"},
+        sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
     )
     assert spec.cue_nitrogen == "nicholls17"
     assert spec.to_groups()["neb"]["nitrogen"] == "nicholls17"
-    default = parse_groups(redshift=Fixed(0.1), neb={"type": "cue", "ionizing_combine": "per_age"})
+    default = parse_groups(
+        redshift=Fixed(0.1),
+        neb={"type": "cue", "ionizing_combine": "per_age"},
+        sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+    )
     assert default.cue_nitrogen == "absolute"
     assert "nitrogen" not in default.to_groups().get("neb", {})

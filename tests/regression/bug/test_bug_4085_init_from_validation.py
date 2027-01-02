@@ -71,7 +71,7 @@ def fitter(ssp_data_fsps):
             "all_params": Fixed(DEFAULT),
             "tau_v": Uniform(0, 2),
         },
-        met={"logzsol": Uniform(-1, 0.2), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Uniform(-1, 0.2), "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         redshift=Fixed(0.05),
     )

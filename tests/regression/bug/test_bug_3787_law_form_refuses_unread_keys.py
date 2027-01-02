@@ -11,7 +11,7 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel, Uniform
+from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform
 from tengri.components.agn.blocks._consumes import AGN_BLOCK_CONSUMES
 from tengri.config.exceptions import ParameterError
 from tengri.parameters.agn_ownership import _AGN_PARTITION, _agn_param_group
@@ -45,6 +45,7 @@ def test_law_form_refuses_a_key_its_block_does_not_read(law, key):
         parse_groups(
             agn={"type": "composable", "atten": {"law": law, key: 0.1}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
     assert repr(key) in str(info.value)
 
@@ -66,6 +67,7 @@ def test_typeless_sub_block_refuses_an_explicit_key(category):
         parse_groups(
             agn={"type": "composable", category: {key: 0.1}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
     assert "type 'none'" in str(info.value)
     assert repr(key) in str(info.value)
@@ -76,6 +78,7 @@ def test_law_form_accepts_the_key_it_reads():
     parse_groups(
         agn={"type": "composable", "atten": {"law": "prevot_smc", "agn_ebv": 0.1}},
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
 
 
@@ -91,6 +94,7 @@ def test_the_read_key_moves_the_photometry(synthetic_ssp_wide, simple_observatio
             "atten": {"law": "prevot_smc", "agn_ebv": Uniform(0.0, 0.5)},
         },
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     base = dict(model.spec.sample(jax.random.PRNGKey(0)))
     low = np.asarray(model.predict({**base, "agn_ebv": 0.0}).rest_sed())

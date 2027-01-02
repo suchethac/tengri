@@ -66,7 +66,7 @@ def _discover_sf_params(variant: str) -> list[str]:
         "sfh": {"type": "dpl"},
         "radio": {"sf": {"type": variant, WILDCARD_ALIAS: FREE}, "agn": {"type": "none"}},
     }
-    records = recipe_parameters(recipe, free_only=False)
+    records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     return [
         short_form(rec.name, prefixes=("radio_",))
         for rec in records
@@ -118,7 +118,7 @@ def _discover_agn_params(variant: str) -> list[str]:
         "sfh": {"type": "dpl"},
         "radio": {"sf": {"type": "none"}, "agn": {"type": variant, WILDCARD_ALIAS: FREE}},
     }
-    records = recipe_parameters(recipe, free_only=False)
+    records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     return [
         short_form(rec.name, prefixes=("radio_",))
         for rec in records
@@ -198,7 +198,7 @@ def _discover_legacy_params(variant: str) -> list[str]:
             "agn": {"type": agn_variant, WILDCARD_ALIAS: FREE},
         },
     }
-    records = recipe_parameters(recipe, free_only=False)
+    records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     return [
         short_form(rec.name, prefixes=("radio_",))
         for rec in records

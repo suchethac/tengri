@@ -365,7 +365,7 @@ def _build_ctl_jwst(ssp):
         observation=Observation(photometry=Photometry.from_names(list(_CTL_BROAD + _CTL_MEDIUM))),
         redshift=Fixed(_CTL_Z_GAL),
         sfh={"type": "continuity", "all_params": FREE, "bin_edges_gyr": bin_edges},
-        met={"logzsol": Uniform(-1.5, 0.3), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3), "all_params": Fixed(DEFAULT)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",
@@ -417,7 +417,7 @@ def _build_ctl_dpl(ssp):
         ),
         dust_emission=builders.dust.emission.modified_blackbody(all_params=Fixed(DEFAULT)),
         neb=builders.neb.none(),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         redshift=Fixed(0.05),
     )
 
@@ -480,7 +480,7 @@ def _build_stoch_field(ssp):
         ),
         dust_emission=builders.dust.emission.modified_blackbody(all_params=Fixed(DEFAULT)),
         neb=builders.neb.none(),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         redshift=Fixed(0.05),
     )
 
@@ -518,7 +518,7 @@ def _build_nb00(ssp):
             all_params=Fixed(DEFAULT), law="calzetti", tau_bc=Uniform(0.0, 1.0)
         ),
         neb=builders.neb.none(),
-        met={"logzsol": Uniform(-2.0, 0.2)},
+        met={"type": "delta", "logzsol": Uniform(-2.0, 0.2)},
         redshift=Fixed(0.05),
     )
 
@@ -551,7 +551,7 @@ def _build_nb00_prelaw(ssp):
             tau_bc=Uniform(0.0, 1.0),
         ),
         neb=builders.neb.none(),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         redshift=Fixed(0.05),
     )
 
@@ -595,7 +595,7 @@ def _build_nb00_today(ssp):
             "tau_v": Uniform(0.0, 4.0),
         },
         neb={"type": "ssp"},
-        met={"logzsol": Uniform(-2.0, 0.2)},
+        met={"type": "delta", "logzsol": Uniform(-2.0, 0.2)},
         redshift=Fixed(0.05),
     )
 
@@ -629,7 +629,7 @@ def _build_nb05(ssp):
         ),
         dust_emission=builders.dust.emission.modified_blackbody(all_params=Fixed(DEFAULT)),
         neb=builders.neb.ssp(),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         redshift=Fixed(0.05),
     )
 
@@ -689,7 +689,7 @@ def _build_nb05_prelaw(ssp):
         ),
         dust_emission=builders.dust.emission.modified_blackbody(all_params=Fixed(DEFAULT)),
         neb=builders.neb.none(),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         redshift=Fixed(0.05),
     )
 

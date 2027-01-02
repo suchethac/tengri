@@ -114,7 +114,7 @@ def test_wrong_length_array_raises_naming_n_bands():
         noise.validate_array_length(3)
     ctx = FloorQuery(
         model=SimpleNamespace(observation=SimpleNamespace(noise=noise)),
-        spec=Parameters(),
+        spec=Parameters(mean_sfh_type=["dpl", "field"]),
         has_spectroscopy=False,
         data_args={},
         eline_marginalize=False,
@@ -133,7 +133,7 @@ def test_array_refused_with_free_floor_parameter():
     noise = NoiseModel(noise_frac_cal=jnp.asarray(F))
     ctx = FloorQuery(
         model=SimpleNamespace(observation=SimpleNamespace(noise=noise)),
-        spec=Parameters(noise_frac_cal=Uniform(0.01, 0.2)),
+        spec=Parameters(noise_frac_cal=Uniform(0.01, 0.2), mean_sfh_type=["dpl", "field"]),
         has_spectroscopy=False,
         data_args={},
         eline_marginalize=False,

@@ -106,6 +106,7 @@ def _build(ssp, obs, *, met_mode=None, met_logzsol=None, approx=None, neb="none"
     if met_mode is not None:
         met_group["type"] = met_mode
     if met_logzsol is not None:
+        met_group.setdefault("type", "delta")
         met_group["logzsol"] = Fixed(met_logzsol)
 
     neb_group = {"type": neb} if isinstance(neb, str) else dict(neb)

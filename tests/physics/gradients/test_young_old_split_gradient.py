@@ -22,7 +22,7 @@ def _model(ssp, obs, width):
     return SEDModel.build(
         ssp_data=ssp,
         observation=obs,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Uniform(0.005, 0.05),

@@ -34,7 +34,7 @@ def model(ssp, request):
         warnings.simplefilter("ignore")
         return SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "table",
                 "all_params": Fixed(DEFAULT),

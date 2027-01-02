@@ -26,7 +26,9 @@ def _model(calibration):
     )
     spectroscopy = Spectroscopy(wave_obs=_WAVE, calibration=calibration)
     return SEDModel(
-        Parameters(redshift=0.1), ssp, observation=Observation(spectroscopy=spectroscopy)
+        Parameters(redshift=0.1, mean_sfh_type=["dpl", "field"]),
+        ssp,
+        observation=Observation(spectroscopy=spectroscopy),
     )
 
 

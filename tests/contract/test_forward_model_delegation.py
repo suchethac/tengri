@@ -97,7 +97,7 @@ def _model(ssp_data, observation):
         ssp_data=ssp_data,
         observation=observation,
         sfh={"type": ["dpl", "field"], "all_params": FREE},
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         dust_attenuation=builders.dust.two_component(all_params=FREE, law="calzetti"),
         neb=builders.neb.ssp(),
         redshift=Fixed(0.1),

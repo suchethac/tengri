@@ -8,7 +8,7 @@ entry that the resolved law does not read, mirroring the grammar's per-screen va
 
 import pytest
 
-from tengri import DEFAULT, Fixed
+from tengri import DEFAULT, FREE, Fixed
 from tengri.config.exceptions import ParameterError
 from tengri.parameters.groups import parse_groups
 from tengri.parameters.parameters import Parameters
@@ -28,6 +28,7 @@ class TestFlatDustShapeValidation:
                 dust_tau_v=Fixed(0.3),
                 dust_Rv=Fixed(4.0),
                 redshift=Fixed(0.5),
+                mean_sfh_type=["dpl", "field"],
             )
 
     def test_smc_rejects_dust_bump_strength(self):
@@ -38,6 +39,7 @@ class TestFlatDustShapeValidation:
                 dust_law_bc="smc",
                 dust_bump_strength=Fixed(1.0),
                 redshift=Fixed(0.5),
+                mean_sfh_type=["dpl", "field"],
             )
 
     def test_power_law_accepts_dust_bump_strength(self):
@@ -47,6 +49,7 @@ class TestFlatDustShapeValidation:
             dust_law_bc="power_law",
             dust_bump_strength=Fixed(1.0),
             redshift=Fixed(0.5),
+            mean_sfh_type=["dpl", "field"],
         )
         assert spec.dust_law_bc == "power_law"
 
@@ -57,6 +60,7 @@ class TestFlatDustShapeValidation:
             dust_law_bc="kriek_conroy",
             dust_delta=Fixed(-0.3),
             redshift=Fixed(0.5),
+            mean_sfh_type=["dpl", "field"],
         )
         assert spec.dust_law_bc == "kriek_conroy"
 
@@ -68,6 +72,7 @@ class TestFlatDustShapeValidation:
             dust_law_diff="power_law",
             dust_slope=Fixed(-1.0),
             redshift=Fixed(0.5),
+            mean_sfh_type=["dpl", "field"],
         )
         assert spec.dust_law_diff == "power_law"
 
@@ -78,6 +83,7 @@ class TestFlatDustShapeValidation:
                 dust_model="two_component",
                 dust_law_overrides={"birth_cloud": {"dust_slope": -1.0}},
                 redshift=Fixed(0.5),
+                mean_sfh_type=["dpl", "field"],
             )
 
     def test_dust_law_overrides_rejects_param_not_read_by_law(self):
@@ -88,6 +94,7 @@ class TestFlatDustShapeValidation:
                 dust_law_bc="calzetti",
                 dust_law_overrides={"bc": {"dust_delta": 0.2}},
                 redshift=Fixed(0.5),
+                mean_sfh_type=["dpl", "field"],
             )
 
     def test_dust_law_overrides_accepts_valid_param(self):
@@ -97,6 +104,7 @@ class TestFlatDustShapeValidation:
             dust_law_bc="power_law",
             dust_law_overrides={"bc": {"dust_slope": -1.0}},
             redshift=Fixed(0.5),
+            mean_sfh_type=["dpl", "field"],
         )
         assert spec.dust_law_overrides == {"bc": {"dust_slope": -1.0}}
 
@@ -105,6 +113,7 @@ class TestFlatDustShapeValidation:
         spec = Parameters(
             dust_model="two_component",
             redshift=Fixed(0.5),
+            mean_sfh_type=["dpl", "field"],
         )
         assert spec.dust_law_bc == "power_law"
         # No error should be raised
@@ -123,6 +132,7 @@ class TestFlatDustShapeValidation:
                     "delta_bc": -0.3,
                 },
                 redshift=Fixed(0.5),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
         except ParameterError as e:
             grammar_error = str(e)
@@ -135,6 +145,7 @@ class TestFlatDustShapeValidation:
                 dust_law_bc="calzetti",
                 dust_law_overrides={"bc": {"dust_delta": -0.3}},
                 redshift=Fixed(0.5),
+                mean_sfh_type=["dpl", "field"],
             )
         except ParameterError as e:
             flat_error = str(e)
@@ -160,6 +171,7 @@ class TestFlatDustShapeValidation:
                 "tau_diff": Fixed(0.2),
             },
             redshift=Fixed(0.5),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert spec.dust_law_bc == "calzetti"
         assert spec.dust_law_diff == "calzetti"
@@ -174,6 +186,7 @@ class TestFlatDustShapeValidation:
                 "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.5),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert "_grammar_validated" not in spec._user_provided
         assert "_grammar_validated" not in spec._flat_provenance
@@ -189,6 +202,7 @@ class TestFlatDustShapeValidation:
             dust_Rv=Fixed(4.0),
             redshift=Fixed(0.5),
             _grammar_validated=True,
+            mean_sfh_type=["dpl", "field"],
         )
         # Should build without raising, even though calzetti doesn't read dust_Rv
         assert spec.dust_law_bc == "calzetti"
@@ -221,6 +235,7 @@ class TestFlatPerScreenDeclaredParamValidation:
                 dust_tau_diff=Fixed(0.2),
                 dust_slope_bc=Fixed(-0.7),
                 redshift=Fixed(0.5),
+                mean_sfh_type=["dpl", "field"],
             )
 
     def test_single_component_refuses_per_screen_name(self):
@@ -240,6 +255,7 @@ class TestFlatPerScreenDeclaredParamValidation:
                 dust_tau_v=Fixed(0.5),
                 dust_slope_bc=Fixed(-0.7),
                 redshift=Fixed(0.5),
+                mean_sfh_type=["dpl", "field"],
             )
 
     def test_law_match_is_accepted(self):
@@ -253,5 +269,6 @@ class TestFlatPerScreenDeclaredParamValidation:
             dust_slope_bc=Fixed(-1.0),
             dust_slope_diff=Fixed(-0.7),
             redshift=Fixed(0.5),
+            mean_sfh_type=["dpl", "field"],
         )
         assert float(spec.get_fixed_values()["dust_slope_bc"]) == pytest.approx(-1.0)

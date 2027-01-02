@@ -106,7 +106,7 @@ def test_young_knot_preserves_mass_conservation():
                 "log_total_mass": Fixed(log_mass),
                 "all_params": Fixed(DEFAULT),
             },
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             dust_attenuation={
                 "law": "power_law",
                 "type": "two_component",

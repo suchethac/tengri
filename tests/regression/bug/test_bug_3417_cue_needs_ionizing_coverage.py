@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.config.exceptions import ConfigError
 from tests._data_skip import requires_cue_weights
@@ -35,6 +35,7 @@ def _cue_model(ssp: SSPData) -> SEDModel:
         ssp,
         neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
 
 

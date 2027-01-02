@@ -38,7 +38,7 @@ def _build_const(ssp, age_kernel, start_gyr, end_gyr):
         warnings.simplefilter("ignore")
         return SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "const",
                 "start_gyr": Fixed(start_gyr),

@@ -44,7 +44,7 @@ Bibkeys recorded below all resolve in source #1 unless otherwise noted.
 | Model | Bibkey | Notes |
 |-------|--------|-------|
 | Carnall et al. 2018 (DPL) | `Carnall_2017` | Note: bibkey says 2017; same paper, BAGPIPES |
-| Bellstedt et al. 2020 (snorm/tsnorm) | `Bellstedt_2020` | |
+| Bellstedt et al. 2020 (tsnorm) | `Bellstedt_2020` | |
 | Robotham et al. 2020 (ProSpect) | `Robotham_2020` | |
 | Ciesla et al. 2017 (delayed_bq) | `Ciesla_2017` | Multiple duplicate keys exist |
 | Zacharegkas et al. 2025 (triweight burst) | `Zacharegkas_2025` | |

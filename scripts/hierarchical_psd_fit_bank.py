@@ -77,7 +77,9 @@ def _interim_model(model):
             spec_dict[name] = Uniform(*INTERIM_TAU_BOUNDS_MYR)
         else:
             spec_dict[name] = model.spec.get_distribution(name)
-    spec = Parameters(**spec_dict, n_grid=model.spec.n_grid)
+    spec = Parameters(
+        **spec_dict, mean_sfh_type=model.spec.mean_sfh_type, n_grid=model.spec.n_grid
+    )
     return type(model)(spec, model.ssp_data, observation=model.observation)
 
 

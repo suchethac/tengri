@@ -65,7 +65,12 @@ def test_metallicity_matches_the_integrated_balance(history, y, eta, f0, ret):
 
 def test_a_gas_fraction_that_runs_out_is_refused():
     with pytest.raises(ValueError, match="runs out"):
-        Parameters(redshift=Fixed(0.1), met_mode="chem_evol", chem_f_gas_init=Fixed(0.4))
+        Parameters(
+            redshift=Fixed(0.1),
+            met_mode="chem_evol",
+            chem_f_gas_init=Fixed(0.4),
+            mean_sfh_type=["dpl", "field"],
+        )
 
 
 @pytest.mark.parametrize(

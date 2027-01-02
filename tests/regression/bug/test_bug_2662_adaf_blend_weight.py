@@ -71,6 +71,7 @@ def test_out_of_range_fixed_blend_weight_is_refused(bad: float) -> None:
                 "disc": {"type": "adaf_lopez2024", "agn_cigale_adaf_delta": tengri.Fixed(bad)},
                 "torus": {"type": "none"},
             },
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
 
 
@@ -88,6 +89,7 @@ def test_out_of_range_fixed_adaf_fraction_is_refused(key: str, bad: float) -> No
                 "disc": {"type": "adaf", key: tengri.Fixed(bad)},
                 "torus": {"type": "none"},
             },
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
 
 
@@ -101,6 +103,7 @@ def test_old_disk_delta_key_is_refused_on_adaf_disc() -> None:
                 "disc": {"type": "adaf_lopez2024", "agn_cigale_disk_delta": tengri.Fixed(0.3)},
                 "torus": {"type": "none"},
             },
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
 
 

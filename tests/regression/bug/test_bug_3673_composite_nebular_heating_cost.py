@@ -44,7 +44,7 @@ def model(age_dependent_ssp):
         },
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(Z),
-        met={"logzsol": -0.2, "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": -0.2, "all_params": Fixed(DEFAULT)},
         neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
     )
 

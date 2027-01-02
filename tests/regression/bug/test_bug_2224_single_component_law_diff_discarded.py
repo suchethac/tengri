@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import pytest
 
+from tengri import FREE
 from tengri.parameters.groups import parse_groups
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed
@@ -103,6 +104,7 @@ class TestSingleComponentGrammarEqualPairStillBuilds:
             dust_attenuation={"type": "single_component", "law": "calzetti", "tau_v": Fixed(0.3)},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert spec.dust_model == "single_component"
         assert spec.dust_law_bc == "calzetti"

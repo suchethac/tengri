@@ -1347,6 +1347,17 @@ def parse_groups(**kwargs) -> Parameters:
 
     structural_kwargs = _translate_structural(kwargs)
 
+    # Every model has a star formation history, so a missing one has no "off" reading.
+    # Checked after the group names, so a misspelled ``sfh`` is reported as the typo it is.
+    if kwargs.get("sfh") is None:
+        require_model(
+            None,
+            "star formation history",
+            "sfh={'type': ...}",
+            sorted(_valid_sfh_types()),
+            "tengri.list_sfh_models()",
+        )
+
     # ── Pass 2: Resolve per-parameter values ──────────────────────────
 
     # Build a structural Parameters to get the declared parameter list.
@@ -1563,9 +1574,9 @@ def parse_groups(**kwargs) -> Parameters:
                             "Before this change, met_logzsol (and other met_* params) "
                             "were freed by the sfh wildcard.\n\n"
                             "To free metallicity parameters explicitly, pass either:\n"
-                            "  met={'all_params': FREE}\n"
+                            "  met={'type': 'delta', 'all_params': FREE}\n"
                             "or:\n"
-                            "  met={'logzsol': Uniform(-2, 0.2)}\n\n"
+                            "  met={'type': 'delta', 'logzsol': Uniform(-2, 0.2)}\n\n"
                             "Issue #1796"
                         ),
                         WildcardPartialFreeWarning,
@@ -2582,7 +2593,7 @@ def _default_nonparametric_bin_edges_from_z(resolved: dict) -> None:
         f"for any draw. A draw near redshift {z_floor:g} (age {age_at_z_floor:.4g} Gyr) "
         f"therefore has cosmic time between {age_at_z_ceil:.4g} and {age_at_z_floor:.4g} "
         f"Gyr that no bin covers, even though it is available to that draw. Pass an "
-        f"explicit sfh={{'bin_edges_gyr': ...}} built from a fixed or point-estimate "
+        f"explicit sfh={{..., 'bin_edges_gyr': ...}} built from a fixed or point-estimate "
         f"redshift to avoid the tradeoff.",
         NonparametricBinEdgesAtRedshiftCeilingWarning,
         stacklevel=3,
@@ -2871,7 +2882,7 @@ def _format_stuck(group: str, stuck: list[str]) -> tuple[str, str, str]:
     top : str
         Top-level group name: what the caller writes as the kwarg.
     example : str
-        A ready-to-paste snippet freeing the first stuck parameter, nested at
+        A snippet freeing the first stuck parameter, nested at
         the level the grammar accepts.
 
     Notes
@@ -2895,8 +2906,8 @@ def _format_stuck(group: str, stuck: list[str]) -> tuple[str, str, str]:
     first = stuck[0]
     short = first[len(prefix) :] if first.startswith(prefix) else first
     sub = group.split(".", 1)[1] if "." in group else None
-    inner = f"{{{short!r}: Uniform(lo, hi)}}"
-    example = f"{top}={{{sub!r}: {inner}}}" if sub else f"{top}={inner}"
+    inner = f"{{..., {short!r}: Uniform(lo, hi)}}"
+    example = f"{top}={{..., {sub!r}: {inner}}}" if sub else f"{top}={inner}"
     return shown, top, example
 
 
@@ -3951,7 +3962,7 @@ def _translate_structural(groups: dict) -> dict:
                 "with 'type' like every other group. "
                 "A 'met_mode' key becomes met={'type': ...}; so the tabulated "
                 "mode is met={'type': 'table'}; and a 'met_logzsol' key becomes "
-                "met={'logzsol': ...}. "
+                "met={'type': 'delta', 'logzsol': ...}. "
                 "Two spellings of one setting was the maintenance cost this "
                 "removes; tengri.list_metallicity_modes() shows the current form."
             )
@@ -4016,13 +4027,13 @@ def _translate_structural(groups: dict) -> dict:
             raise ParameterError(
                 f"{group_name}={group_dict!r} is not a valid declaration; the "
                 f"wildcard goes inside the group dict: "
-                f"{group_name}={{'all_params': {group_dict!r}}}."
+                f"{group_name}={{'type': ..., 'all_params': {group_dict!r}}}."
             )
         if group_dict is DEFAULT:
             raise ParameterError(
                 f"{group_name}=DEFAULT is not a valid declaration; DEFAULT is only "
                 f"legal as the argument of Fixed(...). Did you mean "
-                f"{group_name}={{'all_params': Fixed(DEFAULT)}}?"
+                f"{group_name}={{'type': ..., 'all_params': Fixed(DEFAULT)}}?"
             )
 
         if group_dict is None:
@@ -4129,7 +4140,13 @@ def _normalize_sfh_field(kwargs: dict) -> dict:
     sfh = dict(sfh)  # copy (never mutate the caller's dict
     field_block = sfh.pop("field")
 
-    base = sfh.get("type", "dpl")
+    base = require_model(
+        sfh.get("type"),
+        "star formation history",
+        "sfh={'type': ..., 'field': ...}",
+        sorted(_valid_sfh_types()),
+        "tengri.list_sfh_models()",
+    )
     types = list(base) if isinstance(base, (list, tuple)) else [base]
     if "field" not in types:
         types.append("field")
@@ -4377,13 +4394,16 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
             )
         result["field_centering"] = centering
 
-    if sfh_type is None:
-        result["mean_sfh_type"] = ["dpl", "field"]
-        return
-
     from tengri.components.stellar.sfh.registry import RETIRED_SFH_TYPES, UNVALIDATED_SFH_TYPES
 
     valid = _valid_sfh_types()
+    require_model(
+        sfh_type,
+        "star formation history",
+        "sfh={'type': ...}",
+        sorted(valid),
+        "tengri.list_sfh_models()",
+    )
     if not isinstance(sfh_type, (str, list)):
         raise TypeError(
             f"sfh 'type' must be a string (or a list of strings for a "
@@ -4491,7 +4511,7 @@ def _translate_met(met_dict: dict, result: dict) -> None:
 
 
 def _translate_alpha_fe_evolving(met_dict: dict, result: dict) -> None:
-    """Route ``met={'alpha_fe_evolving': True, 'alpha_fe_old': ..., 'alpha_fe_young': ...}``.
+    """Route ``met={..., 'alpha_fe_evolving': True, 'alpha_fe_old': ..., 'alpha_fe_young': ...}``.
 
     The flag swaps the scalar ``met_alpha_fe`` for the pair ``met_alpha_fe_old`` (oldest
     stars) and ``met_alpha_fe_young`` (present day), #2250. The two spellings are exclusive
@@ -4528,8 +4548,7 @@ def _set_met_mode(met_mode, result: dict) -> None:
     Parameters
     ----------
     met_mode : str or None
-        The ``met={'type': ...}`` value. ``None`` defers to auto-inference
-        from per-param keys.
+        The ``met={'type': ...}`` value. ``None`` raises.
     result : dict
         Parameters kwargs being assembled; ``met_mode`` is written into it.
 
@@ -4547,11 +4566,14 @@ def _set_met_mode(met_mode, result: dict) -> None:
     """
     from tengri.components.stellar.sfh.met_registry import MET_REGISTRY
 
-    if met_mode is None:
-        # No explicit mode; let auto-inference (from per-param keys) decide.
-        return
-
     valid_modes = sorted(MET_REGISTRY.keys())
+    require_model(
+        met_mode,
+        "metallicity",
+        "met={'type': ...}",
+        valid_modes,
+        "tengri.list_metallicity_modes()",
+    )
     if met_mode not in MET_REGISTRY:
         raise _unknown_name_error(
             "metallicity mode",
@@ -10824,7 +10846,7 @@ def _default_group_type(group_name: str) -> str | tuple | None:
         The default type. Lists are returned as tuples so the result stays
         hashable for the cache.
     """
-    value = _extract_group_type(group_name, Parameters())
+    value = _extract_group_type(group_name, Parameters(mean_sfh_type="dpl"))
     return tuple(value) if isinstance(value, list) else value
 
 

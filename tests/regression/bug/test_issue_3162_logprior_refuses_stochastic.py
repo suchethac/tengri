@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.regression_bug]
 
 def _make_fitter(stochastic: bool) -> SimpleNamespace:
     return SimpleNamespace(
-        spec=Parameters(stochastic=stochastic),
+        spec=Parameters(stochastic=stochastic, mean_sfh_type=["dpl", "field"]),
         _free_names=[],
         _extra_log_prior=None,
         _bounds={},

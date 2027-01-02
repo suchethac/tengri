@@ -39,7 +39,7 @@ def _build(ssp, include_lyc: bool, *, tau_diff: float = 1.0):
         dust["lyc_in_energy_balance"] = True
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),
@@ -163,7 +163,7 @@ def _build_emitting(ssp, include_lyc: bool, approx):
         ssp_data=ssp,
         observation=obs,
         approx=approx,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),

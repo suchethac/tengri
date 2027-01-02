@@ -234,7 +234,10 @@ def test_prediction_page_only_references_real_model_attributes(
     )
 
     model = SEDModel.build(
-        ssp_data=synthetic_ssp, observation=simple_observation, redshift=Fixed(0.1)
+        ssp_data=synthetic_ssp,
+        observation=simple_observation,
+        redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
     )
     missing = sorted(
         a for a in _model_attrs_referenced(path.read_text("utf-8")) if not hasattr(model, a)

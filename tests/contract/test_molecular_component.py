@@ -157,11 +157,19 @@ class TestGrammar:
 
     def test_flat_type_raises_and_shows_the_sub_block(self):
         with pytest.raises(ValueError, match=r"molecular=\{'h2': \{'type': 'powerlaw'"):
-            parse_groups(redshift=Fixed(Z), molecular={"type": "powerlaw"})
+            parse_groups(
+                redshift=Fixed(Z),
+                molecular={"type": "powerlaw"},
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
+            )
 
     def test_a_group_without_a_tracer_block_raises(self):
         with pytest.raises(ValueError, match=r"molecular=\{'h2'"):
-            parse_groups(redshift=Fixed(Z), molecular={"all_params": Fixed(DEFAULT)})
+            parse_groups(
+                redshift=Fixed(Z),
+                molecular={"all_params": Fixed(DEFAULT)},
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
+            )
 
     @pytest.mark.parametrize(
         ("block", "valid"),
@@ -173,17 +181,29 @@ class TestGrammar:
     )
     def test_unknown_names_raise_naming_the_valid_ones(self, block, valid):
         with pytest.raises(ValueError) as error:
-            parse_groups(redshift=Fixed(Z), molecular={"h2": block})
+            parse_groups(
+                redshift=Fixed(Z),
+                molecular={"h2": block},
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
+            )
         for name in valid:
             assert name in str(error.value)
 
     def test_the_level_count_is_not_a_grammar_key(self):
         with pytest.raises(ValueError, match=r"Unknown key 'k' in group 'molecular\.h2'"):
-            parse_groups(redshift=Fixed(Z), molecular={"h2": {"type": "powerlaw", "k": 8}})
+            parse_groups(
+                redshift=Fixed(Z),
+                molecular={"h2": {"type": "powerlaw", "k": 8}},
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
+            )
 
     def test_every_parameter_is_free_unless_the_block_says_otherwise(self):
         def free(block):
-            spec = parse_groups(redshift=Fixed(Z), molecular={"h2": block})
+            spec = parse_groups(
+                redshift=Fixed(Z),
+                molecular={"h2": block},
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
+            )
             return {n for n in spec.free_params if n.startswith("mol_h2_")}
 
         assert free({"type": "powerlaw"}) == set(_MOL)
@@ -200,7 +220,11 @@ class TestGrammar:
             "rates": "flower_roueff1998",
             "tau_si": Uniform(0.0, 3.0),
         }
-        spec = parse_groups(redshift=Fixed(Z), molecular={"h2": block})
+        spec = parse_groups(
+            redshift=Fixed(Z),
+            molecular={"h2": block},
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )
         again = parse_groups(**spec.to_groups())
         assert set(again.free_params) == set(spec.free_params)
         assert {n for n in spec.free_params if n.startswith("mol_h2_")} == set(_MOL)

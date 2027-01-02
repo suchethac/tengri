@@ -20,7 +20,7 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, SEDModel
 
 pytestmark = pytest.mark.contract
 
@@ -101,6 +101,7 @@ def test_cloudy_grammar_accepts_grid_key():
     params = parse_groups(
         neb={"type": "cloudy", "all_params": Fixed(DEFAULT), "grid": "data/cloudy_grid_mist.h5"},
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     assert params.cloudy_grid_path == "data/cloudy_grid_mist.h5"
     assert params.nebular_mode == "cloudy"
@@ -114,4 +115,8 @@ def test_cloudy_missing_grid_error_names_the_grammar_key(monkeypatch):
         Parameters, "_default_cloudy_grid", staticmethod(lambda isochrone_tag=None: None)
     )
     with pytest.raises(ValueError, match=r"neb=\{'type': 'cloudy', 'grid'"):
-        parse_groups(neb={"type": "cloudy", "all_params": Fixed(DEFAULT)}, redshift=Fixed(0.1))
+        parse_groups(
+            neb={"type": "cloudy", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )

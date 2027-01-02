@@ -114,6 +114,7 @@ class TestForegroundLawRegistry:
         params = parse_groups(
             foreground={"ebmv_mw": 0.05, "law": "fitzpatrick99"},
             redshift=tengri.Fixed(0.05),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
         assert params.foreground_law == "fitzpatrick99"
 

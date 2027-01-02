@@ -49,7 +49,7 @@ def _build(ssp, agn_radio):
     """Radio-only model; ``agn_radio`` updates a power-law ``radio['agn']`` dict."""
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),

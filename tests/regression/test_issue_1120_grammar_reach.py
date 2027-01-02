@@ -10,6 +10,8 @@ path to instantiate them. This mirrors #1273 (dust structural axis) and
 
 import pytest
 
+from tengri import FREE
+
 pytestmark = pytest.mark.regression_bug
 
 
@@ -94,7 +96,7 @@ def test_newly_reachable_components_build_with_fixed_defaults(
                 ssp_data=synthetic_ssp_wide,
                 observation=synthetic_tophat_obs,
                 redshift=0.1,
-                **{axis: cfg},
+                **{"sfh": {"type": ["dpl", "field"], "all_params": FREE}, axis: cfg},
                 **extra,
             )
             # If we reach here, the model built successfully.

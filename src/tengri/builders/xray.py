@@ -48,7 +48,7 @@ def _discover_params(variant: str) -> list[str]:
         "sfh": {"type": "dpl"},
         "xray": {"type": variant, WILDCARD_ALIAS: FREE},
     }
-    records = recipe_parameters(recipe, free_only=False)
+    records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     return [
         short_form(rec.name, prefixes=_PREFIXES)
         for rec in records

@@ -118,7 +118,10 @@ def test_the_hint_a_user_would_copy_is_accepted(menu, name, hint):
             except (ValueError, SyntaxError) as exc:  # pragma: no cover - shape guard
                 pytest.fail(f"[{menu}] {name}: {group}={body} is not a literal ({exc})")
             try:
-                parse_groups(**{group: value}, redshift=Fixed(0.1))
+                parse_groups(
+                    **{"sfh": {"type": ["dpl", "field"], "all_params": tengri.FREE}, group: value},
+                    redshift=Fixed(0.1),
+                )
             except Exception as exc:
                 pytest.fail(
                     f"[{menu}] {name} advertises a hint the grammar rejects.\n"
@@ -146,7 +149,13 @@ def test_every_built_in_component_says_how_to_turn_it_on():
     assert rows["pah_drude"].startswith("tengri.components.dust.dust_analytic_precompute.")
     for use in rows.values():
         for group, body in _kwargs_in(use):
-            parse_groups(**{group: ast.literal_eval(body)}, redshift=Fixed(0.1))
+            parse_groups(
+                **{
+                    "sfh": {"type": ["dpl", "field"], "all_params": tengri.FREE},
+                    group: ast.literal_eval(body),
+                },
+                redshift=Fixed(0.1),
+            )
 
 
 def test_the_cloudy_hint_names_the_key_the_grammar_takes():
@@ -158,4 +167,6 @@ def test_the_cloudy_hint_names_the_key_the_grammar_takes():
     assert "gridfile" not in value, (
         "the hint still advertises 'gridfile'; the grammar's key is 'grid'."
     )
-    parse_groups(neb=value, redshift=Fixed(0.1))
+    parse_groups(
+        neb=value, redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": tengri.FREE}
+    )

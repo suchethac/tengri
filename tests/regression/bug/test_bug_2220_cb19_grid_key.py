@@ -219,7 +219,11 @@ def test_misspelled_grid_key_still_did_you_means(tmp_path):
 
     bogus = str(tmp_path / "unused.h5")
     with pytest.raises(ValueError, match=r"Did you mean: grid\?"):
-        parse_groups(neb={"type": "cb19", "gird": bogus}, redshift=Fixed(0.1))
+        parse_groups(
+            neb={"type": "cb19", "gird": bogus},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
 
 
 def test_missing_grid_key_path_names_that_path_not_the_default(ssp, observation, tmp_path):
@@ -298,6 +302,7 @@ def test_grid_key_refused_for_types_that_never_read_it():
                     "grid": "/tmp/unused_cb19_grid.h5",
                 },
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
             )
         message = str(excinfo.value)
         assert "grid" in message, f"type={neb_type!r}: {message}"
@@ -324,7 +329,11 @@ def test_unknown_key_message_is_type_aware_for_grid():
     from tengri.parameters.groups import parse_groups
 
     with pytest.raises(ValueError) as excinfo:
-        parse_groups(neb={"type": "cb19", "gird": "/tmp/unused.h5"}, redshift=Fixed(0.1))
+        parse_groups(
+            neb={"type": "cb19", "gird": "/tmp/unused.h5"},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
+        )
     cb19_message = str(excinfo.value)
     assert "Did you mean: grid?" in cb19_message, cb19_message
     assert "'grid'" in cb19_message, (
@@ -335,6 +344,7 @@ def test_unknown_key_message_is_type_aware_for_grid():
         parse_groups(
             neb={"type": "cue", "ionizing_combine": "per_age", "gird": "/tmp/unused.h5"},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
     cue_message = str(excinfo.value)
     assert "grid" not in cue_message, (

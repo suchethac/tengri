@@ -27,10 +27,9 @@ divides by the trapezoidal integral over frequency and multiplies by
 
 References
 ----------
-.. [1] L. Silva, R. Maiolino & G. L. Granato, "The nature of the Compton-thick
-   AGN in NGC 1068 and implications for the cosmic X-ray background," MNRAS
-   355, 973 (2004).  arXiv:astro-ph/0403425.  Citation details (volume, DOI)
-   must be verified against the original paper before publication.
+.. [1] L. Silva, R. Maiolino & G. L. Granato, "Connecting the cosmic infrared
+   background to the X-ray background," MNRAS 355, 973 (2004).
+   arXiv:astro-ph/0403381. https://doi.org/10.1111/j.1365-2966.2004.08380.x
 .. [2] G. Calistro Rivera et al., "AGNfitter: a Bayesian MCMC approach to
    fitting spectral energy distributions of AGNs," ApJ 833, 98 (2016).
    arXiv:1606.05648.
@@ -258,10 +257,9 @@ def silva04_sed_from_grid(
 
     References
     ----------
-    .. [1] L. Silva, R. Maiolino & G. L. Granato, "The nature of the Compton-thick
-       AGN in NGC 1068 and implications for the cosmic X-ray background," MNRAS
-       355, 973 (2004).  arXiv:astro-ph/0403425.  Citation details (volume, DOI)
-       must be verified against the original paper before publication.
+    .. [1] L. Silva, R. Maiolino & G. L. Granato, "Connecting the cosmic infrared
+       background to the X-ray background," MNRAS 355, 973 (2004).
+       arXiv:astro-ph/0403381. https://doi.org/10.1111/j.1365-2966.2004.08380.x
     .. [2] G. Calistro Rivera et al., "AGNfitter: a Bayesian MCMC approach to
        fitting spectral energy distributions of AGNs," ApJ 833, 98 (2016).
        arXiv:1606.05648.

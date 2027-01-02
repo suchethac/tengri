@@ -123,7 +123,11 @@ def _build(ssp, obs, *, met_mode, approx, combine="composite"):
     from tengri import DEFAULT, SEDModel
     from tengri.parameters.priors import Fixed, Uniform
 
-    met = {"type": "table"} if met_mode == "table" else {"logzsol": Uniform(-2.0, 0.4)}
+    met = (
+        {"type": "table"}
+        if met_mode == "table"
+        else {"type": "delta", "logzsol": Uniform(-2.0, 0.4)}
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(

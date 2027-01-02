@@ -109,5 +109,7 @@ def test_the_advice_for_the_retired_dust_group_parses(old, model):
         parse_groups(redshift=Z, dust=old)
     advice = re.search(r"^ +dust_attenuation=(\{.*\})", str(excinfo.value), re.MULTILINE)
     assert advice, str(excinfo.value)
-    spec = parse_groups(redshift=Z, dust_attenuation=ast.literal_eval(advice.group(1)))
+    spec = parse_groups(
+        redshift=Z, sfh={"type": "dpl"}, dust_attenuation=ast.literal_eval(advice.group(1))
+    )
     assert spec.dust_model == model

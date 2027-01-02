@@ -149,7 +149,7 @@ def _build(ssp, obs, mode, *, sfh, dust, neb=None, emission=False, approx=None, 
         return SEDModel.build(
             ssp_data=ssp,
             observation=obs,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh=_sfh(sfh, mass),
             dust_attenuation=_dust_for(dust, mode),
             dust_emission=_emission(emission),

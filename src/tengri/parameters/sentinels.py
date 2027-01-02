@@ -158,6 +158,7 @@ inside a group dict passed to :meth:`tengri.SEDModel.build` /
     model = SEDModel.build(
         ssp_data=ssp,
         observation=obs,
+        sfh={"type": "dpl"},
         met={"type": "delta", "logzsol": Fixed(DEFAULT)},
     )
 
@@ -182,7 +183,7 @@ Identity is preserved across pickle, copy, and deepcopy operations.
 WILDCARD_KEY = "*"
 
 #: Preferred, self-explanatory spelling of the wildcard key. Equivalent to
-#: ``WILDCARD_KEY`` in every group dict (e.g. ``sfh={'all_params': FREE}``).
+#: ``WILDCARD_KEY`` in every group dict (e.g. ``sfh={'type': 'dpl', 'all_params': FREE}``).
 #: Emitted by :meth:`Parameters.to_groups` and shown in ``summary()`` tags.
 #: ``WILDCARD_ALIAS_OTHER`` ('other_params') is an exact synonym -- see its
 #: docstring for when each spelling reads best. Only one of the two may

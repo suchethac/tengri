@@ -162,7 +162,7 @@ def build(observation, n_grid=N_GRID, approx=FAST_PATH):
         ssp_data=ssp_data,
         observation=observation,
         sfh={"type": ["dpl", "field"], "all_params": FREE},
-        met={"logzsol": Fixed(-0.3), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(-0.3), "all_params": Fixed(DEFAULT)},
         dust_attenuation=builders.dust.two_component(all_params=FREE, law="calzetti"),
         neb=builders.neb.ssp(),
         redshift=Fixed(Z_GAL),

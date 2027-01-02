@@ -151,7 +151,7 @@ def build_mock_model(ssp, observation, z=REDSHIFT):
         # met={"type": "table"} as printed builds and then raises at predict:
         # it wants a Z(t) history the mock does not have. A free logzsol is the
         # nearest thing that means what the section describes.
-        met={"logzsol": Uniform(-2.0, 0.4)},
+        met={"type": "delta", "logzsol": Uniform(-2.0, 0.4)},
         dust_attenuation={
             "type": "two_component",
             "law_bc": "power_law",

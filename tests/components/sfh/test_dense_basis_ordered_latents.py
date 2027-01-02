@@ -181,7 +181,7 @@ def test_old_public_names_raise_with_the_migration_line(_synthetic_ssp, old_key)
             ssp_data=_synthetic_ssp,
             observation=obs,
             sfh={"type": "dense_basis", old_key: Uniform(0.1, 0.5)},
-            met={"logzsol": Fixed(-0.3)},
+            met={"type": "delta", "logzsol": Fixed(-0.3)},
             redshift=Fixed(0.05),
             neb={"type": "ssp"},
         )

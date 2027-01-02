@@ -59,6 +59,7 @@ def _dust_free_params(**dust_attenuation):
         dust_attenuation={"type": "two_component", **dust_attenuation},
         ssp_data=None,
         redshift=Fixed(0.1),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     return {name for name in params.free_params if name.startswith("dust_")}
 

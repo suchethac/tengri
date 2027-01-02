@@ -21,7 +21,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import Fixed, Photometry, SEDModel
+from tengri import FREE, Fixed, Photometry, SEDModel
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.observation import Observation
@@ -41,6 +41,7 @@ def test_build_accepts_bare_photometry_observation(ssp_data_wne):
         ssp_data=ssp_data_wne,
         observation=Photometry.from_names(["sdss_r"]),
         redshift=Fixed(0.05),
+        sfh={"type": ["dpl", "field"], "all_params": FREE},
     )
     assert isinstance(model.observation, Observation)
     assert model.observation.line_treatment.mode == "off"

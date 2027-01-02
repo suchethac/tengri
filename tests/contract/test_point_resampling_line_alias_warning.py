@@ -71,7 +71,7 @@ def _build(ssp, *, wave, resolution, resample, eline_sigma_kms, sigma_v_kms=None
                 "neb_logU": Uniform(-3.5, -2.0),
             },
             approx=None,
-            met={"logzsol": Fixed(0.0)},
+            met={"type": "delta", "logzsol": Fixed(0.0)},
         )
     extra = {} if sigma_v_kms is None else {"sigma_v_kms": Fixed(sigma_v_kms)}
     merged = base.spec.merge_observation_params(eline_sigma_kms=Fixed(eline_sigma_kms), **extra)

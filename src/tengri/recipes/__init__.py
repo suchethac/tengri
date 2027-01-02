@@ -130,7 +130,7 @@ def star_forming_photometry() -> dict:
             other_params=Fixed(DEFAULT),
         ),
         dust_emission=builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
         neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         redshift=Uniform(0.01, 6.0),
         igm={"type": "asada25"},
@@ -196,7 +196,7 @@ def quiescent_z0() -> dict:
             tau_diff=Uniform(0, 0.3),
             other_params=Fixed(DEFAULT),
         ),
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
         neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         redshift=Fixed(0.05),
         approx=WavePrecomp(),
@@ -413,7 +413,7 @@ def agn_panchromatic() -> dict:
         # the pair double-counts the synchrotron and is refused at build
         # (#1970).
         dust_emission=builders.dust.emission.dale2014_cigale(all_params=Fixed(DEFAULT)),
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
         neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         agn=builders.agn.composable(
             all_params=FREE,
@@ -522,7 +522,7 @@ def composable_agn() -> dict:
         # the pair double-counts the synchrotron and is refused at build
         # (#1970).
         dust_emission=builders.dust.emission.dale2014_cigale(all_params=Fixed(DEFAULT)),
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
         neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         agn={
             "type": "composable",
@@ -609,7 +609,7 @@ def stochastic_sfh_jwst() -> dict:
             other_params=Fixed(DEFAULT),
         ),
         dust_emission=builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
-        met={"logzsol": FREE},
+        met={"type": "delta", "logzsol": FREE},
         neb=builders.neb.cue(ionizing_combine="per_age", all_params=Fixed(DEFAULT)),
         redshift=Uniform(0.5, 12.0),
         igm={"type": "asada25"},
@@ -662,7 +662,7 @@ def mock_recovery_minimal() -> dict:
             tau_bc=Uniform(0, 1),
             other_params=Fixed(DEFAULT),
         ),
-        met={"logzsol": FREE, "other_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": FREE, "other_params": Fixed(DEFAULT)},
         neb=builders.neb.none(),
         redshift=Fixed(0.05),
         approx=WavePrecomp(),

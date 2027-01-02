@@ -197,7 +197,7 @@ def _catalog_photometry(grid_ssp, t_gyr, sfr, redshift, log_z=_LOG_Z):
         observation=obs,
         redshift=Fixed(redshift),
         sfh={"type": "table"},
-        met={"logzsol": Fixed(log_z)},
+        met={"type": "delta", "logzsol": Fixed(log_z)},
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",
@@ -326,7 +326,7 @@ def test_catalog_fixed_metallicity_declares_no_scatter(grid_ssp):
         observation=obs,
         redshift=Fixed(_Z_OBS),
         sfh={"type": "table"},
-        met={"logzsol": Fixed(float(node_rel))},
+        met={"type": "delta", "logzsol": Fixed(float(node_rel))},
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",

@@ -211,7 +211,7 @@ class TestATypedGroupWithNoParametersOfItsOwn:
         translations (``nebular_mode='off'`` -> ``"none"``) that a copied
         literal would miss.
         """
-        expected = _extract_group_type(group, Parameters())
+        expected = _extract_group_type(group, Parameters(mean_sfh_type="dpl"))
         expected = tuple(expected) if isinstance(expected, list) else expected
         assert _default_group_type(group) == expected
 
@@ -248,7 +248,8 @@ class TestTheCensusIsComplete:
         silent = [
             g
             for g in sorted(_TOP_LEVEL_TYPED_GROUPS)
-            if _extract_group_type(g, Parameters()) is None and g not in _OFF_BY_DEFAULT
+            if _extract_group_type(g, Parameters(mean_sfh_type="dpl")) is None
+            and g not in _OFF_BY_DEFAULT
         ]
         assert not silent, (
             f"{silent} report no type on a default spec, so a non-default "

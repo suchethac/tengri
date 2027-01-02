@@ -211,7 +211,7 @@ def test_gas_and_stellar_metallicity_are_separate_axes():
         "logZ_gas": Uniform(-1.0, 0.4),
     }
     # Range covers the metal-poor value the parity check assigns below.
-    met = {"logzsol": Uniform(-1.8, 0.4)}
+    met = {"type": "delta", "logzsol": Uniform(-1.8, 0.4)}
     m_fast = _build(neb, met=met)
     m_fast.enable_fast_nebular(_LW, n_grid=10)
     axes = m_fast._nebular_grid_table.axis_names

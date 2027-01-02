@@ -18,7 +18,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel, WavePrecomp
+from tengri import DEFAULT, FREE, Fixed, SEDModel, WavePrecomp
 from tengri.components.dust._age_mixture import (
     interval_cover,
     interval_fractions,
@@ -488,6 +488,7 @@ def test_age_binned_requires_nonempty_screens(_ssp, _obs):
             observation=_obs,
             dust_attenuation={"type": "age_binned", "screens": []},
             redshift=Fixed(0.0),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 
@@ -504,6 +505,7 @@ def test_age_binned_unknown_law_names_screen_index(_ssp, _obs):
                 ],
             },
             redshift=Fixed(0.0),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 
@@ -517,6 +519,7 @@ def test_age_binned_window_lo_ge_hi_names_screen_index(_ssp, _obs):
                 "screens": [{"law": "calzetti", "window_log_yr": (8.0, 7.0)}],
             },
             redshift=Fixed(0.0),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 
@@ -536,6 +539,7 @@ def test_age_binned_tau_beyond_screen_count_is_refused(_ssp, _obs):
                 "other_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.0),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
 

@@ -301,7 +301,7 @@ class TestShockParamSpec:
     def test_shock_params_registered(self):
         from tengri.parameters.parameters import Parameters
 
-        spec = Parameters(shock=True, shock_model="mappings")
+        spec = Parameters(shock=True, shock_model="mappings", mean_sfh_type=["dpl", "field"])
         params = spec.all_params
         assert "shock_frac" in params
         assert "shock_velocity" in params
@@ -310,7 +310,7 @@ class TestShockParamSpec:
     def test_shock_params_absent_by_default(self):
         from tengri.parameters.parameters import Parameters
 
-        spec = Parameters()
+        spec = Parameters(mean_sfh_type=["dpl", "field"])
         params = spec.all_params
         assert "shock_frac" not in params
         assert "shock_velocity" not in params
@@ -318,18 +318,28 @@ class TestShockParamSpec:
     def test_shock_frac_zero_default(self):
         from tengri.parameters.parameters import Parameters
 
-        spec = Parameters(shock=True, shock_model="mappings")
+        spec = Parameters(shock=True, shock_model="mappings", mean_sfh_type=["dpl", "field"])
         dist = spec.get_distribution("shock_frac")
         assert dist.value == pytest.approx(0.0)
 
     def test_shock_velocity_bounds(self):
         from tengri.parameters.parameters import Parameters
 
-        spec = Parameters(shock=True, shock_model="mappings", shock_velocity=(100.0, 1000.0))
+        spec = Parameters(
+            shock=True,
+            shock_model="mappings",
+            shock_velocity=(100.0, 1000.0),
+            mean_sfh_type=["dpl", "field"],
+        )
         assert "shock_velocity" in spec.free_params
 
         with pytest.raises(ValueError):
-            Parameters(shock=True, shock_model="mappings", shock_velocity=(40.0, 1000.0))
+            Parameters(
+                shock=True,
+                shock_model="mappings",
+                shock_velocity=(40.0, 1000.0),
+                mean_sfh_type=["dpl", "field"],
+            )
 
     def test_mappings_grid_support_refuses_velocity_below_its_grid(self):
         from tengri import Fixed
@@ -337,4 +347,9 @@ class TestShockParamSpec:
         from tengri.parameters.parameters import Parameters
 
         with pytest.raises(ParameterError, match="grid extent"):
-            Parameters(shock=True, shock_model="mappings", shock_velocity=Fixed(75.0))
+            Parameters(
+                shock=True,
+                shock_model="mappings",
+                shock_velocity=Fixed(75.0),
+                mean_sfh_type=["dpl", "field"],
+            )

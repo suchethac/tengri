@@ -72,7 +72,7 @@ def _build_xray_model(ssp, obs, *, sfr_100myr=None, agn_model=None, xray_model="
             "law": "power_law",
             "all_params": Fixed(DEFAULT),
         },
-        "met": {"logzsol": Fixed(Z_SUN if Z_SUN > 0 else 0.0)},
+        "met": {"type": "delta", "logzsol": Fixed(Z_SUN if Z_SUN > 0 else 0.0)},
         "xray": {"type": xray_model, "all_params": Fixed(DEFAULT)},
         "redshift": Fixed(0.05),
     }

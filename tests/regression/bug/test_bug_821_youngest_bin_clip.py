@@ -105,7 +105,7 @@ def test_boost_raises_youngest_weight_and_conserves_mass():
             "log_total_mass": Fixed(log_mass),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",
@@ -183,7 +183,7 @@ def test_qh_recovers_exact_convolution_real_grid(real_ssp_only):
             "log_total_mass": Fixed(0.0),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",

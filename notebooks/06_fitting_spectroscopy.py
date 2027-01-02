@@ -115,7 +115,7 @@ sed_model = SEDModel.build(
         tau_diff=Uniform(0.0, 1.0),
     ),
     neb={"type": "ssp"},
-    met={"logzsol": Uniform(-1.5, 0.3)},
+    met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
     redshift=Fixed(Z_GAL),
 )
 forward = ForwardModel.build(sed=sed_model)

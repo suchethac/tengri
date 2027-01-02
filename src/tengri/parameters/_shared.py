@@ -104,7 +104,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "Multiplicative calibration nuisance on the integrated line-flux data "
         "channel (Observation.line_fluxes), absorbing an aperture / absolute-"
         "flux-calibration mismatch between that channel and the rest of the "
-        "SED (#2527). Multiplies every predicted line flux of that channel "
+        "SED. Multiplies every predicted line flux of that channel "
         "immediately before the likelihood comparison; does not change "
         "predict_line_fluxes, line ratios, or any other derived property.",
         # ``>= 0``, not ``> 0``: the declared ``free_prior`` is a LogNormal,

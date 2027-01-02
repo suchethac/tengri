@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import pytest
 
+from tengri import FREE
 from tengri.parameters import Fixed, Uniform, parse_groups
 
 pytestmark = pytest.mark.contract
@@ -37,6 +38,7 @@ class TestNewDustAttenuationEmission:
             },
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_model == "two_component"
         assert params.dust_law_bc == "calzetti"
@@ -54,6 +56,7 @@ class TestNewDustAttenuationEmission:
             },
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_model == "two_component"
         assert params.dust_law_bc == "calzetti"
@@ -65,6 +68,7 @@ class TestNewDustAttenuationEmission:
             dust_attenuation={"type": "single_component", "law": "calzetti", "tau_v": 0.5},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_model == "single_component"
         assert params.dust_law_bc == "calzetti"
@@ -76,6 +80,7 @@ class TestNewDustAttenuationEmission:
             dust_attenuation={"type": "none"},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_model == "off"
 
@@ -91,6 +96,7 @@ class TestNewDustAttenuationEmission:
             dust_emission={"type": "dale2014"},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_emission == "dale2014"
 
@@ -106,6 +112,7 @@ class TestNewDustAttenuationEmission:
             dust_emission={"type": "astrodust", "spinning_dust": True, "f_cnm": 0.5},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_emission == "astrodust"
         assert params.astrodust_spinning_dust is True
@@ -123,6 +130,7 @@ class TestNewDustAttenuationEmission:
             dust_emission={"type": "none"},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         # dust_emission=None means IR emission is off
         assert params.dust_emission is None
@@ -139,6 +147,7 @@ class TestNewDustAttenuationEmission:
             dust_emission={"type": "dale2014", "eta_balance": Uniform(0.8, 1.2)},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         # eta_balance should be free with the given prior
         assert "dust_eta_balance" in params.free_params
@@ -162,6 +171,7 @@ class TestNewDustAttenuationEmission:
             dust_emission={"type": "dale2014"},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert "dust_eta_balance" not in params.free_params
         assert params.get_fixed_values()["dust_eta_balance"] == 1.0
@@ -178,6 +188,7 @@ class TestNewDustAttenuationEmission:
             dust_emission={"type": "dale2014", "log_L_ir": Uniform(9.0, 12.0)},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert "dust_log_L_ir" in params.free_params
         dist = params.get_distribution("dust_log_L_ir")
@@ -195,6 +206,7 @@ class TestNewDustAttenuationEmission:
             dust_emission={"type": "dale2014", "log_L_ir": Fixed(11.0)},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert "dust_log_L_ir" not in params.free_params
         assert params.get_fixed_values()["dust_log_L_ir"] == 11.0
@@ -219,6 +231,7 @@ class TestNewDustAttenuationEmission:
             dust_emission={"type": "dale2014"},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert "dust_log_L_ir" not in params.free_params
 
@@ -233,6 +246,7 @@ class TestOldDustRetirement:
                 dust={"type": "two_component", "law": "calzetti", "tau_bc": 0.5, "tau_diff": 1.0},
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_old_dust_raises_with_emission_nested(self):
@@ -248,6 +262,7 @@ class TestOldDustRetirement:
                 },
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_old_dust_raises_through_sed_model_build(self):
@@ -299,6 +314,7 @@ class TestOldDustRetirement:
                 dust_attenuation={"type": "single_component", "law": "power_law", "tau_v": 0.3},
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_ambiguity_dust_and_dust_emission(self):
@@ -309,6 +325,7 @@ class TestOldDustRetirement:
                 dust_emission={"type": "dale2014"},
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_nested_dust_attenuation_emission_raises(self):
@@ -324,6 +341,7 @@ class TestOldDustRetirement:
                 },
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
 
@@ -341,6 +359,7 @@ class TestOmissionEquivalence:
             },
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         # Omitting dust_emission declares no emission parameter at all, including
         # dust_eta_balance. Verified identical to omitting `dust={'emission':...}`
@@ -360,6 +379,7 @@ class TestOmissionEquivalence:
             },
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_emission is None
 
@@ -379,6 +399,7 @@ class TestPR1984LawValidation:
             },
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params1.dust_law_bc == "calzetti"
         assert params1.dust_law_diff == "calzetti"
@@ -394,6 +415,7 @@ class TestPR1984LawValidation:
             },
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params2.dust_law_bc == "calzetti"
         assert params2.dust_law_diff == "power_law"
@@ -410,6 +432,7 @@ class TestPR1984LawValidation:
                 },
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
         # law_bc alone (no law_diff): raises
@@ -423,6 +446,7 @@ class TestPR1984LawValidation:
                 },
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
         # No law at all: raises
@@ -431,6 +455,7 @@ class TestPR1984LawValidation:
                 dust_attenuation={"type": "two_component", "tau_bc": 0.5, "tau_diff": 1.0},
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_single_component_law_required(self):
@@ -440,6 +465,7 @@ class TestPR1984LawValidation:
             dust_attenuation={"type": "single_component", "law": "calzetti", "tau_v": 0.5},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_law_bc == "calzetti"
         assert params.dust_law_diff == "calzetti"
@@ -450,6 +476,7 @@ class TestPR1984LawValidation:
                 dust_attenuation={"type": "single_component", "law_bc": "calzetti", "tau_v": 0.5},
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
         # law required
@@ -458,6 +485,7 @@ class TestPR1984LawValidation:
                 dust_attenuation={"type": "single_component", "tau_v": 0.5},
                 ssp_data=None,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
 
     def test_wg00_no_laws(self):
@@ -467,6 +495,7 @@ class TestPR1984LawValidation:
             dust_attenuation={"type": "wg00", "tau_v": 0.5},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert params.dust_model == "wg00"
 
@@ -488,6 +517,7 @@ class TestRoundTrip:
             },
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         groups = original.to_groups()
         roundtripped = parse_groups(**groups, ssp_data=None)
@@ -508,6 +538,7 @@ class TestRoundTrip:
             dust_emission={"type": "dale2014"},
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         groups = original.to_groups()
         roundtripped = parse_groups(**groups, ssp_data=None)
@@ -532,6 +563,7 @@ class TestRoundTrip:
             },
             ssp_data=None,
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         groups = original.to_groups()
         roundtripped = parse_groups(**groups, ssp_data=None)

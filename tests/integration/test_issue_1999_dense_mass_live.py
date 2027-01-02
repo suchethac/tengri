@@ -72,7 +72,7 @@ def _build_forward_and_data(noise_seed):
             tau_diff=Uniform(0.0, 1.0),
         ),
         neb=builders.neb.none(),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         redshift=Fixed(0.05),
     )
     # A Fixed sigma_v of 150 km/s keeps the spectrum table servable on point pixels (#3500).

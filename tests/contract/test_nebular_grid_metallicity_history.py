@@ -122,14 +122,14 @@ def test_fit_model_matches_exact_for_a_free_history(ssp, kind):
 
 
 def test_constant_metallicity_keeps_the_grid(ssp):
-    met = {"logzsol": Uniform(-1.0, 0.2)}
+    met = {"type": "delta", "logzsol": Uniform(-1.0, 0.2)}
     fit = _fit_model(_build(ssp, met))
     assert fit.approx.wave_precomp and fit.approx.feature_precomp
     assert _worst_band_error(fit, _build(ssp, met, approx=None)) < 1e-3
 
 
 def test_free_scatter_drops_the_grid(ssp):
-    met = {"logzsol": Uniform(-1.0, 0.2), "logzsol_scatter": Uniform(0.05, 0.5)}
+    met = {"type": "delta", "logzsol": Uniform(-1.0, 0.2), "logzsol_scatter": Uniform(0.05, 0.5)}
     model = _build(ssp, met)
     assert grid_baked_free_params(model.spec) == ("met_logzsol_scatter",)
     assert not _fit_model(model).approx.feature_precomp

@@ -45,7 +45,7 @@ def _build(ssp, *, age_kernel="cic", **dust_extra):
     dust.update(dust_extra)
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh=dict(SFH, age_kernel=age_kernel),
         dust_attenuation=dust,
         neb={"type": "none"},

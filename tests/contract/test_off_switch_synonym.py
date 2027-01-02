@@ -108,6 +108,7 @@ def _flat_two_component(**screen):
             dust_law_bc="calzetti",
             dust_law_diff="calzetti",
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
             **screen,
         )
 

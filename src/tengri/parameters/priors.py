@@ -2488,6 +2488,7 @@ def resolve_shorthand(val) -> Distribution:
     This function enables the concise Parameters syntax, e.g.::
 
         Parameters(
+            mean_sfh_type="dpl",
             redshift=0.1,  # → Fixed(0.1)
             met_logzsol=(-2, 0.5),  # → Uniform(-2, 0.5)
             dust_tau_bc=Uniform(0, 4),  # → Uniform(0, 4)

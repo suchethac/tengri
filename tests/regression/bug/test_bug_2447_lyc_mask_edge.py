@@ -221,7 +221,7 @@ def _build(ssp, z, fesc, dust, igm, filters=None, wave_obs=None, resample="auto"
             "age_gyr": Fixed(_onset_gyr(z)),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": 0.0, "all_params": Fixed(DEFAULT)},
         neb={
             "type": "cue",
             "ionizing_combine": "per_age",
@@ -402,7 +402,7 @@ def test_gradient_wrt_fesc_finite_and_analytic(lyc_ssp):
             "age_gyr": Fixed(_onset_gyr(z)),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": 0.0, "all_params": Fixed(DEFAULT)},
         neb={
             "type": "cue",
             "ionizing_combine": "per_age",

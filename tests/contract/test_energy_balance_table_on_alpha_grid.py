@@ -74,7 +74,7 @@ def observation():
 
 
 def _model(ssp, observation, *, dust, alpha_spec, redshift, approx):
-    met = {"logzsol": Fixed(-0.2), "all_params": Fixed(DEFAULT)}
+    met = {"type": "delta", "logzsol": Fixed(-0.2), "all_params": Fixed(DEFAULT)}
     if alpha_spec is not None:
         met["alpha_fe"] = alpha_spec
     kwargs = dict(

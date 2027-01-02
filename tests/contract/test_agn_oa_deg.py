@@ -286,6 +286,7 @@ def test_flat_parameters_refuses_opening_angle_on_a_torus_without_one():
             agn_feii_block="none",
             agn_attenuation_block="none",
             agn_oa_deg=Fixed(30.0),
+            mean_sfh_type=["dpl", "field"],
         )
 
 

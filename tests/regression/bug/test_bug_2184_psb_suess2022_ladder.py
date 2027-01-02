@@ -218,7 +218,7 @@ def test_tflex_is_live_across_its_whole_prior(synthetic_ssp_wide):
     def history_and_sed(tflex_gyr):
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "psb_suess2022",
                 "tlast_gyr": Fixed(0.2),
@@ -292,7 +292,7 @@ def _build_psb(ssp, **sfh_extra):
     """A ``psb_suess2022`` build with the given quench-epoch dispositions."""
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={"type": "psb_suess2022", **sfh_extra},
         redshift=Fixed(0.05),
     )
@@ -338,7 +338,7 @@ def test_a_pinned_crossing_in_the_full_spelling_is_refused_for_psb_flex(syntheti
     with pytest.raises(ValueError, match="negative width"):
         SEDModel.build(
             ssp_data=synthetic_ssp_wide,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "psb_flex",
                 "sfh_psb_flex_tlast_gyr": Fixed(0.9),

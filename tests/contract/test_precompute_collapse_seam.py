@@ -80,6 +80,7 @@ def test_fixed_axis_is_collapsed_and_free_axis_is_not():
     spec = Parameters(
         dust_law_bc="conroy2010",
         dust_law_diff="kriek_conroy",
+        mean_sfh_type=["dpl", "field"],
         **{AX1: Uniform(-1.0, 1.0)},
     )
     assert AX0 in spec.get_fixed_values(), "fixture assumes dust_Rv is Fixed by default"
@@ -100,6 +101,7 @@ def test_nothing_collapses_when_every_axis_is_free():
     spec = Parameters(
         dust_law_bc="conroy2010",
         dust_law_diff="kriek_conroy",
+        mean_sfh_type=["dpl", "field"],
         **{AX0: Uniform(2.0, 4.0), AX1: Uniform(-1.0, 1.0)},
     )
     with warnings.catch_warnings():
@@ -119,7 +121,7 @@ def test_unresolvable_axis_names_warn_instead_of_falling_silent():
     = "agn_"`` and ``cos_inc``, so the live name is ``agn_cos_inc`` — and their
     advertised auto-collapse had never once fired, with nothing raised.
     """
-    spec = Parameters()
+    spec = Parameters(mean_sfh_type=["dpl", "field"])
     names = ("cat3d_cos_inc", "cat3d_a")
     assert set(names).isdisjoint(spec.valid_param_names), "fixture assumes dead names"
 
@@ -139,7 +141,7 @@ def test_defaults_collapse_axes_the_model_never_declared():
     names are not model parameters — which is why the dead-name warning is
     conditioned on *nothing having collapsed*, not on the names alone.
     """
-    spec = Parameters()
+    spec = Parameters(mean_sfh_type=["dpl", "field"])
     names = ("agn_plslp1", "agn_ebv")
     defaults = {"agn_plslp1": 1.5, "agn_ebv": 1.2}
 
@@ -156,7 +158,7 @@ def test_defaults_collapse_axes_the_model_never_declared():
 
 def test_axis_count_disagreeing_with_the_grid_refuses_to_collapse():
     """A positional index into the wrong number of axes must not proceed."""
-    spec = Parameters()
+    spec = Parameters(mean_sfh_type=["dpl", "field"])
     with pytest.raises(ValueError, match="declares 3 axes"):
         collapse_fixed_axes(_grid(n_axes=2), (AX0, AX1, "dust_slope"), spec)
 
@@ -167,7 +169,7 @@ def test_grid_rank_disagreeing_with_axis_count_refuses_to_collapse():
     Collapsing the last declared axis there would contract the *filter*
     dimension and return a silently wrong SED, so this refuses.
     """
-    spec = Parameters()
+    spec = Parameters(mean_sfh_type=["dpl", "field"])
     with pytest.raises(ValueError, match="grid dimensions"):
         collapse_fixed_axes(_grid(n_axes=2, phot_grid_dims=1), (AX0, AX1), spec)
 

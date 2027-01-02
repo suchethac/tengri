@@ -156,7 +156,7 @@ ENERGY_BALANCED_MODEL_PARAMS = _params(ENERGY_BALANCED_MODELS)
 def _model(ssp, emission_type):
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),

@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import pytest
 
+from tengri import FREE
+
 pytestmark = pytest.mark.regression_bug
 
 
@@ -150,6 +152,7 @@ def test_agn_atten_type_law_wrapped_suggests_law_form(atten_type_input, expected
                 "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
     error_msg = str(excinfo.value)

@@ -71,7 +71,7 @@ def _per_age_model(ssp, bands):
         approx=WavePrecomp(n_subbands=5),
         redshift=Fixed(0.05),
         sfh={"type": "delayed_bq", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
-        met={"logzsol": Uniform(-1.0, 0.2)},
+        met={"type": "delta", "logzsol": Uniform(-1.0, 0.2)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",
@@ -113,7 +113,7 @@ def _one_axis_model(ssp):
         approx=WavePrecomp(n_subbands=5),
         redshift=Fixed(0.05),
         sfh={"type": "delayed_bq", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
-        met={"logzsol": Uniform(-1.0, 0.2)},
+        met={"type": "delta", "logzsol": Uniform(-1.0, 0.2)},
         neb={"type": "cue", "ionizing_combine": "per_age", "all_params": Fixed(DEFAULT)},
     )
 

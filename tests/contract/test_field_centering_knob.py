@@ -52,7 +52,7 @@ def _build(ssp, obs=None, **sfh_extra):
         kwargs["observation"] = obs
     return SEDModel.build(
         ssp_data=ssp,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh=dict(SFH_FIELD, **sfh_extra),
         dust_attenuation={
             "law": "power_law",
@@ -171,7 +171,7 @@ class TestFieldCenteringRejectsBadInput:
         with pytest.raises(ValueError, match=r"field_centering.*field"):
             SEDModel.build(
                 ssp_data=synthetic_ssp_wide,
-                met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+                met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
                 sfh={
                     "type": "delayed",
                     "tau_gyr": Fixed(1.0),

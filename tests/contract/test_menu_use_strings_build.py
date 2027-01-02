@@ -246,7 +246,7 @@ def test_production_row_use_string_builds(
                 ssp_data=bare_stellar_ssp,
                 observation=observation,
                 redshift=Fixed(0.1),
-                **base_kwargs,
+                **{"sfh": {"type": ["dpl", "field"], "all_params": tengri.FREE}, **base_kwargs},
             )
     else:
         # All other production rows must build successfully
@@ -255,7 +255,7 @@ def test_production_row_use_string_builds(
                 ssp_data=bare_stellar_ssp,
                 observation=observation,
                 redshift=Fixed(0.1),
-                **base_kwargs,
+                **{"sfh": {"type": ["dpl", "field"], "all_params": tengri.FREE}, **base_kwargs},
             )
         except Exception as exc:
             pytest.fail(

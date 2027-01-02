@@ -96,7 +96,7 @@ References: Bradbury+2018 (JAX); Hearin+2023 (DSPS).
             "all_params": tengri.FREE,
             "alpha": tengri.Fixed(0.5),  # Fix early slope; vary peak SFR, beta, tau
         },
-        met={"logzsol": tengri.FREE},
+        met={"type": "delta", "logzsol": tengri.FREE},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

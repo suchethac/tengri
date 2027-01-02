@@ -84,7 +84,7 @@ def _model(ssp, observation, sfh_type, *, free=()):
         ssp_data=ssp,
         observation=observation,
         sfh=sfh,
-        met={"logzsol": Fixed(-0.3)},
+        met={"type": "delta", "logzsol": Fixed(-0.3)},
         redshift=Fixed(0.05),
         neb={"type": "ssp"},
     )

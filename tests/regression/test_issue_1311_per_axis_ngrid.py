@@ -97,7 +97,7 @@ class TestPerAxisReachesTheBuilder:
             sfh={"type": "dpl", "all_params": FREE},
             dust_attenuation={"type": "none"},
             redshift=0.05,
-            met={"logzsol": FREE},
+            met={"type": "delta", "logzsol": FREE},
             neb={
                 "type": "cue",
                 "ionizing_combine": "per_age",

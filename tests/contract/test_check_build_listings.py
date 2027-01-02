@@ -28,7 +28,7 @@ VALID_LISTING = """\
 Build a model from the fixture grid and sample it.
 
 ```python
-model = SEDModel.build(ssp, observation=obs, redshift=0.1)
+model = SEDModel.build(ssp, observation=obs, sfh={"type": "dpl"}, redshift=0.1)
 ```
 """
 
@@ -40,6 +40,7 @@ A deliberate refusal, documented as such.
 model = SEDModel.build(
     ssp, observation=obs,
     radio={'sf': {'type': 'none'}, 'agn': {'type': 'none'}, 'all_params': FREE},
+    sfh={'type': 'dpl'},
     redshift=Fixed(0.1),
 )
 ```
@@ -51,7 +52,7 @@ A listing that does not finish within the timeout.
 ```python
 import time
 time.sleep(3)
-model = SEDModel.build(ssp, observation=obs, redshift=0.1)
+model = SEDModel.build(ssp, observation=obs, sfh={"type": "dpl"}, redshift=0.1)
 ```
 """
 
@@ -59,7 +60,7 @@ BROKEN_LISTING = """\
 A listing with a kwarg that does not exist.
 
 ```python
-model = SEDModel.build(ssp, observation=obs, redshfit=0.1, no_such_kwarg=True)
+model = SEDModel.build(ssp, observation=obs, sfh={"type": "dpl"}, redshfit=0.1, no_such_kwarg=True)
 ```
 """
 

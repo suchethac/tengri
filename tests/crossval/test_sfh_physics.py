@@ -7,7 +7,8 @@ conservation laws, and shape constraints.
 
 References
 ----------
-- Bellstedt+2020 (arXiv:2005.11917) — tsnorm, snorm
+- Bellstedt+2020 (arXiv:2005.11917) — tsnorm
+- Robotham+2020 (arXiv:2002.06980) — snorm
 - Robotham+2020 (arXiv:2002.06980) — ProSpect SFH models
 - Carnall+2018 — double power law (BAGPIPES)
 - Leja+2019 (arXiv:1905.11997) — continuity prior

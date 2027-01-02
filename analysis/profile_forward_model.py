@@ -44,7 +44,7 @@ groups = dict(
         "tau_gyr": Uniform(0.5, 13.0),
         "log_total_mass": Uniform(8.0, 12.0),
     },
-    met={"logzsol": Uniform(-2.0, 0.5)},
+    met={"type": "delta", "logzsol": Uniform(-2.0, 0.5)},
     dust_attenuation=builders.dust.two_component(
         law="power_law", tau_bc=Uniform(0.0, 2.0), tau_diff=Uniform(0.0, 2.0), slope=Fixed(-0.7)
     ),

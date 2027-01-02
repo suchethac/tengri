@@ -122,7 +122,7 @@ def _build(ssp, *, cue, approx, line_data=None, emission=True, dust=True, fixed_
             if fixed_sfh
             else {"type": "dpl", "all_params": FREE}
         ),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         approx=approx,
         **kw,
     )

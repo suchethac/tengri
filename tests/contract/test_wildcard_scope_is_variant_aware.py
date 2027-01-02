@@ -411,7 +411,7 @@ def _simple_group_cases():
                 "type": "two_component",
                 "all_params": Fixed(DEFAULT),
             },
-            "met": {"all_params": FREE},
+            "met": {"type": "delta", "all_params": FREE},
         },
     )
     yield Case(

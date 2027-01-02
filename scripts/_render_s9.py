@@ -29,7 +29,7 @@ _E_BV_STARS = 0.44 * 0.3
 TAU_DIFF_FIDUCIAL = 4.05 * _E_BV_STARS / 1.086
 TAU_BC_FIDUCIAL = 0.0
 
-MET_FIDUCIAL = {"logzsol": Fixed(MET_LOGZSOL_FIDUCIAL), "all_params": Fixed(DEFAULT)}
+MET_FIDUCIAL = {"type": "delta", "logzsol": Fixed(MET_LOGZSOL_FIDUCIAL), "all_params": Fixed(DEFAULT)}
 
 _sfh_args_d = (
     "sfhdelayed",

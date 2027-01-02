@@ -18,7 +18,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import FeaturePrecomp, Fixed, Observation, Photometry, SEDModel, recipes
+from tengri import FREE, FeaturePrecomp, Fixed, Observation, Photometry, SEDModel, recipes
 from tengri.components.nebular._models import nebular_backend_classes
 from tengri.config.exceptions import AdvisoryWarning, PDRLineWarning
 from tengri.forward.properties import (
@@ -305,6 +305,7 @@ def test_every_backend_whose_catalog_has_a_pdr_line_warns(ssp_data_fsps):
                 observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r"])),
                 neb=neb,
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
         for name, backend in _standalone_backends().items():
             models[name] = SimpleNamespace(

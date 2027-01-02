@@ -44,7 +44,7 @@ class TestBug01SfrCached:
             ssp_data=ssp,
             observation=None,
             sfh={"type": "dpl", "all_params": FREE},  # All SFH params free
-            met={"logzsol": Fixed(0.0)},  # Fixed solar metallicity
+            met={"type": "delta", "logzsol": Fixed(0.0)},  # Fixed solar metallicity
             redshift=Fixed(0.0),  # Rest-frame observation
         )
 

@@ -103,7 +103,7 @@ def _build_spec(ceiling: float):
             "age_gyr": Fixed(5.0),  # << age_of_universe(z=0.075) ~ 13.7 Gyr
             "log_total_mass": Uniform(9.0, 11.5),
         },
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         dust_attenuation={
             "type": "single_component",
             "law": "kriek_conroy",

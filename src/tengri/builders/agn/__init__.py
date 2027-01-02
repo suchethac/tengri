@@ -113,7 +113,7 @@ def _discover_shared_params() -> list[str]:
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        records = recipe_parameters(recipe, free_only=False)
+        records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     full_names = sorted(rec.name for rec in records if _AGN_PARTITION.get(rec.name) == "agn")
     return [short_form(name, prefixes=("agn_",)) for name in full_names]
 
@@ -204,7 +204,7 @@ def _discover_top_level_params() -> list[str]:
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        records = recipe_parameters(recipe, free_only=False)
+        records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     full_names = sorted(rec.name for rec in records if rec.name.startswith("agn_"))
     return [short_form(name, prefixes=("agn_",)) for name in full_names]
 

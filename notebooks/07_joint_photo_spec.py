@@ -140,7 +140,7 @@ def build(obs, approx=None):
         ),
         dust_emission=builders.dust.emission.modified_blackbody(all_params=Fixed(DEFAULT)),
         neb=builders.neb.ssp(),
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         redshift=Fixed(Z_GAL),
     )
 

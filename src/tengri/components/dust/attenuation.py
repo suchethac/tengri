@@ -894,8 +894,8 @@ def prevot_smc(
 
     References
     ----------
-    .. [1] M. Prevot et al., "The Ultraviolet Extinction Curve in the Small
-       Magellanic Cloud from 1200 Å to 3200 Å," A&A, 132, 389 (1984).
+    .. [1] M. Prevot et al., "The typical interstellar extinction in the Small
+       Magellanic Cloud," A&A, 132, 389 (1984).
     .. [2] G. Calistro Rivera et al., "AGNfitter: A Bayesian MCMC Approach to Fitting
        Spectral Energy Distributions of AGNs," ApJ, 833, 98 (2016).
        https://doi.org/10.3847/1538-4357/833/1/98

@@ -168,7 +168,7 @@ for shape_i, (_shape_name, sfh_dict) in enumerate(sfh_shapes):
                 sfh=sfh,
                 dust_attenuation=dust,
                 neb=neb,
-                met={"logzsol": tengri.Uniform(-2.15, 0.62)},
+                met={"type": "delta", "logzsol": tengri.Uniform(-2.15, 0.62)},
                 redshift=tengri.Fixed(0.05),  # avoid numerical issues at z=0
             )
 

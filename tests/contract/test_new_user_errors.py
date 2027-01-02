@@ -27,7 +27,7 @@ import warnings
 
 import pytest
 
-from tengri import DEFAULT, Fixed, Photometry, SEDModel, load_ssp_data
+from tengri import DEFAULT, FREE, Fixed, Photometry, SEDModel, load_ssp_data
 from tengri.config.exceptions import MissingParameterError
 
 pytestmark = pytest.mark.contract
@@ -560,11 +560,13 @@ def test_cloudy_nebular_use_string_names_the_grid_key():
     rows = {r["name"]: r for r in tengri.list_nebular_backends()}
     cloudy = ast.literal_eval(rows["cloudy"]["use"].split("neb=", 1)[1].rstrip(")"))
     assert "grid" in cloudy, f"the cloudy hint names no grid key: {rows['cloudy']['use']}"
-    parse_groups(neb=cloudy, redshift=Fixed(0.1))
+    parse_groups(
+        neb=cloudy, redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": FREE}
+    )
 
     cb19 = ast.literal_eval(rows["cb19"]["use"].split("neb=", 1)[1].rstrip(")"))
     assert "grid" not in cb19, f"cb19 ships its own grid: {rows['cb19']['use']}"
-    parse_groups(neb=cb19, redshift=Fixed(0.1))
+    parse_groups(neb=cb19, redshift=Fixed(0.1), sfh={"type": ["dpl", "field"], "all_params": FREE})
 
 
 def test_line_list_select_positional_list_names_the_fix():

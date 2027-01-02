@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tengri import FREE
 from tengri._cache_keys import _code_digest, baked
 from tests.contract._nonsplat_ssp import nonsplat_flux
 
@@ -358,6 +359,7 @@ class TestEngineLevel:
             redshift=Fixed(0.1),
             dust_attenuation=dust_atten,
             dust_emission=dust_emis,
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
         model2 = SEDModel.build(
@@ -366,6 +368,7 @@ class TestEngineLevel:
             redshift=Fixed(0.1),
             dust_attenuation=dust_atten,
             dust_emission=dust_emis,
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
         # The signatures should be equal since the models are built the same way
@@ -406,6 +409,7 @@ class TestEngineLevel:
             redshift=Fixed(0.1),
             dust_attenuation=dust_atten,
             dust_emission=dust_emis,
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
         model2 = SEDModel.build(
@@ -414,6 +418,7 @@ class TestEngineLevel:
             redshift=Fixed(0.1),
             dust_attenuation=dust_atten,
             dust_emission=dust_emis,
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
 
         # The compile_signatures should be equal

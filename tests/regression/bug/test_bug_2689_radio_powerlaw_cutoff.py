@@ -128,7 +128,11 @@ class TestRadioPowerlawCutoff:
         """
         m_base = tengri.SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": tengri.Fixed(0.0), "all_params": tengri.Fixed(tengri.DEFAULT)},
+            met={
+                "type": "delta",
+                "logzsol": tengri.Fixed(0.0),
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             sfh={
                 "type": "delayed",
                 "tau_gyr": tengri.Fixed(1.0),
@@ -164,7 +168,11 @@ class TestRadioPowerlawCutoff:
         # Test log_nu_cut=40.0 (no cutoff) relative to default (13.0)
         m_40 = tengri.SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": tengri.Fixed(0.0), "all_params": tengri.Fixed(tengri.DEFAULT)},
+            met={
+                "type": "delta",
+                "logzsol": tengri.Fixed(0.0),
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             sfh={
                 "type": "delayed",
                 "tau_gyr": tengri.Fixed(1.0),
@@ -199,7 +207,11 @@ class TestRadioPowerlawCutoff:
         # AGN term = sed_radio(R) - sed_radio(R=-30) where R < -30 has no jet
         m_nojet = tengri.SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": tengri.Fixed(0.0), "all_params": tengri.Fixed(tengri.DEFAULT)},
+            met={
+                "type": "delta",
+                "logzsol": tengri.Fixed(0.0),
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             sfh={
                 "type": "delayed",
                 "tau_gyr": tengri.Fixed(1.0),
@@ -248,7 +260,11 @@ class TestRadioPowerlawCutoff:
         # Test log_nu_cut=11.0 (aggressive cutoff)
         m_11 = tengri.SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": tengri.Fixed(0.0), "all_params": tengri.Fixed(tengri.DEFAULT)},
+            met={
+                "type": "delta",
+                "logzsol": tengri.Fixed(0.0),
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             sfh={
                 "type": "delayed",
                 "tau_gyr": tengri.Fixed(1.0),
@@ -296,7 +312,11 @@ class TestRadioPowerlawCutoff:
         behavior: sed_radio with default equals sed_radio with Fixed(13.0)."""
         m_default = tengri.SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": tengri.Fixed(0.0), "all_params": tengri.Fixed(tengri.DEFAULT)},
+            met={
+                "type": "delta",
+                "logzsol": tengri.Fixed(0.0),
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             sfh={
                 "type": "delayed",
                 "tau_gyr": tengri.Fixed(1.0),
@@ -325,7 +345,11 @@ class TestRadioPowerlawCutoff:
 
         m_explicit = tengri.SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": tengri.Fixed(0.0), "all_params": tengri.Fixed(tengri.DEFAULT)},
+            met={
+                "type": "delta",
+                "logzsol": tengri.Fixed(0.0),
+                "all_params": tengri.Fixed(tengri.DEFAULT),
+            },
             sfh={
                 "type": "delayed",
                 "tau_gyr": tengri.Fixed(1.0),

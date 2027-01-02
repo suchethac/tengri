@@ -105,7 +105,7 @@ References:
         },
         neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
         # met_logzsol is overridden below to -0.1, so it is declared free.
-        met={"logzsol": tengri.Uniform(-2.0, 0.2)},
+        met={"type": "delta", "logzsol": tengri.Uniform(-2.0, 0.2)},
         redshift=tengri.Fixed(0.5),
         igm={"type": "inoue"},
     )
@@ -135,7 +135,7 @@ References:
         },
         neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
         # met_logzsol is overridden below to -0.1, so it is declared free.
-        met={"logzsol": tengri.Uniform(-2.0, 0.2)},
+        met={"type": "delta", "logzsol": tengri.Uniform(-2.0, 0.2)},
         redshift=tengri.Fixed(1.0),
         igm={"type": "inoue"},
     )
@@ -166,7 +166,7 @@ References:
         },
         neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
         # met_logzsol is overridden below to -0.1, so it is declared free.
-        met={"logzsol": tengri.Uniform(-2.0, 0.2)},
+        met={"type": "delta", "logzsol": tengri.Uniform(-2.0, 0.2)},
         redshift=tengri.Fixed(1.5),
         igm={"type": "inoue"},
     )

@@ -64,7 +64,7 @@ def observation():
 
 
 def _model(ssp, observation, *, alpha_spec, redshift, approx):
-    met = {"logzsol": Fixed(-0.2), "all_params": Fixed(DEFAULT)}
+    met = {"type": "delta", "logzsol": Fixed(-0.2), "all_params": Fixed(DEFAULT)}
     if alpha_spec is not None:
         met["alpha_fe"] = alpha_spec
     kwargs = dict(
@@ -194,7 +194,7 @@ def test_dusty_lut_between_nodes_equals_the_lut_of_the_interpolated_cube(
     dust = {"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)}
 
     def build(ssp, alpha_spec):
-        met = {"logzsol": Fixed(-0.2), "all_params": Fixed(DEFAULT)}
+        met = {"type": "delta", "logzsol": Fixed(-0.2), "all_params": Fixed(DEFAULT)}
         if alpha_spec is not None:
             met["alpha_fe"] = alpha_spec
         return SEDModel.build(
@@ -285,7 +285,7 @@ def uv_observation():
 
 
 def _igm_model(ssp, observation, *, alpha_spec, redshift, approx):
-    met = {"logzsol": Fixed(-0.2), "all_params": Fixed(DEFAULT)}
+    met = {"type": "delta", "logzsol": Fixed(-0.2), "all_params": Fixed(DEFAULT)}
     if alpha_spec is not None:
         met["alpha_fe"] = alpha_spec
     kwargs = dict(

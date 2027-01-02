@@ -78,13 +78,13 @@ def test_the_replacement_is_registered_and_the_old_name_is_not(old, new):
 @pytest.mark.parametrize("old,new", PAIRS)
 def test_build_groups_refuse(old, new):
     with pytest.raises(ValueError, match=f"'{new}'"):
-        parse_groups(redshift=Fixed(0.1), **_groups(old))
+        parse_groups(redshift=Fixed(0.1), **{"sfh": {"type": "dpl"}, **_groups(old)})
 
 
 @pytest.mark.parametrize("old,new", PAIRS)
 def test_parameters_refuse(old, new):
     with pytest.raises(ValueError, match=f"'{new}'"):
-        Parameters(**{old: 1.0})
+        Parameters(mean_sfh_type="dpl", **{old: 1.0})
 
 
 @pytest.mark.parametrize("old,new", PAIRS)

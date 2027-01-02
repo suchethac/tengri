@@ -48,7 +48,7 @@ def _model(ssp, group_width):
     )
     recipe = dict(recipes.star_forming_photometry(), redshift=Fixed(_Z))
     recipe["igm"] = {"type": "inoue14"}
-    recipe["met"] = {"logzsol": Fixed(_met_node(ssp))}
+    recipe["met"] = {"type": "delta", "logzsol": Fixed(_met_node(ssp))}
     return SEDModel.build(
         ssp_data=ssp,
         observation=Observation(

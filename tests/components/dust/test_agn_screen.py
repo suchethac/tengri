@@ -312,6 +312,7 @@ def test_cigale_joint_plus_screened_agn_raises_flat():
             dust_agn_screen="diffuse",
             agn_norm="cigale_joint",
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
         )
 
 
@@ -332,6 +333,7 @@ def test_agn_screen_flat_cigale_joint_validation(agn_screen, should_raise):
                 dust_agn_screen=agn_screen,
                 agn_norm="cigale_joint",
                 redshift=Fixed(0.1),
+                mean_sfh_type=["dpl", "field"],
             )
     else:
         # Should not raise with agn_screen='none' or without agn_model
@@ -339,6 +341,7 @@ def test_agn_screen_flat_cigale_joint_validation(agn_screen, should_raise):
             dust_agn_screen=agn_screen,
             agn_norm="cigale_joint",
             redshift=Fixed(0.1),
+            mean_sfh_type=["dpl", "field"],
         )
         assert params is not None
 
@@ -360,6 +363,7 @@ def test_agn_screen_flat_other_norms_allowed(agn_norm, agn_screen):
         agn_norm=agn_norm,
         dust_agn_screen=agn_screen,
         redshift=Fixed(0.1),
+        mean_sfh_type=["dpl", "field"],
     )
     assert params is not None
 

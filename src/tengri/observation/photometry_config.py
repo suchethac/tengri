@@ -38,7 +38,12 @@ class Photometry:
     Then the full fit pattern::
 
         obs = tengri.Observation(photometry=phot)
-        sed = tengri.SEDModel.build(ssp_data=ssp_data, observation=obs, redshift=tengri.Fixed(0.1))
+        sed = tengri.SEDModel.build(
+            ssp_data=ssp_data,
+            observation=obs,
+            sfh={"type": "dpl", "all_params": tengri.FREE},
+            redshift=tengri.Fixed(0.1),
+        )
         forward = tengri.ForwardModel.build(sed=sed, observation=obs)
 
         # Your measured fluxes and sigmas go in here, not into Photometry.

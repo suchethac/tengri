@@ -344,7 +344,7 @@ def _rule9_warnings_from_parameters(**kwargs) -> list[str]:
     base = {"agn_model": "composable", **_QUIET}
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        Parameters(**base, **kwargs)
+        Parameters(mean_sfh_type=["dpl", "field"], **base, **kwargs)
     return [
         str(w.message)
         for w in caught

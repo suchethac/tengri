@@ -73,7 +73,7 @@ def _fit_gradient(combine, dtype):
                 )
             ),
             sfh={"type": "dpl", "all_params": FREE, "log_total_mass": Uniform(8.0, 12.0)},
-            met={"logzsol": Uniform(-1.0, 0.3)},
+            met={"type": "delta", "logzsol": Uniform(-1.0, 0.3)},
             redshift=Fixed(0.05),
             neb={"type": "cue", "ionizing_combine": combine, "all_params": Fixed(DEFAULT)},
         )
@@ -195,7 +195,7 @@ def test_log10_weighted_sum_of_nothing_has_a_zero_derivative():
     np.testing.assert_allclose(d_weights, [[0.0, 0.0], [0.0, 1.0 / np.log(10.0)], [0.0, 0.0]])
 
 
-_MET = {"logzsol": Uniform(-1.0, 0.0)}
+_MET = {"type": "delta", "logzsol": Uniform(-1.0, 0.0)}
 _AGB = {"agb_dust": {"type": "fsps_shell", "weight": Uniform(0.0, 3.0)}}
 _ALPHA = {"alpha_fe": Uniform(-0.2, 0.4)}
 _RAMP = {"alpha_fe_evolving": True, "alpha_fe_old": Uniform(0.0, 0.4), "alpha_fe_young": 0.0}
@@ -213,7 +213,7 @@ _RAMP = {"alpha_fe_evolving": True, "alpha_fe_old": Uniform(0.0, 0.4), "alpha_fe
 )
 def test_published_log_cube_is_the_log_of_the_published_cube(met, groups):
     """On every table path the published log has the cube's value and, in float64, its gradient."""
-    alpha = jnp.asarray([-0.2, 0.0, 0.4]) if len(met) > 1 else None
+    alpha = jnp.asarray([-0.2, 0.0, 0.4]) if any(k.startswith("alpha_fe") for k in met) else None
     n_age, n_wave = 6, 80
     shape = (3, n_age, n_wave) if alpha is None else (3, 3, n_age, n_wave)
     ssp = SSPData(
@@ -308,9 +308,14 @@ def test_alpha_grid_ionizing_output_ignores_stored_slopes(path, slopes):
     agb = path.endswith("agb")
     groups, at = (_AGB, _FIXED_AGB) if agb else ({}, {})
     if path.startswith("ramp"):
-        met = {"alpha_fe_evolving": True, "alpha_fe_old": Fixed(0.1), "alpha_fe_young": Fixed(0.1)}
+        met = {
+            "type": "delta",
+            "alpha_fe_evolving": True,
+            "alpha_fe_old": Fixed(0.1),
+            "alpha_fe_young": Fixed(0.1),
+        }
     else:
-        met = {"alpha_fe": Fixed(0.1)}
+        met = {"type": "delta", "alpha_fe": Fixed(0.1)}
     cube, nion = _ionizing_output(
         flux, alpha_nodes=_ALPHA_NODES, slopes=stored, met=met, groups=groups, at=at
     )

@@ -24,7 +24,7 @@ import pickle
 
 import pytest
 
-from tengri import DEFAULT, Fixed, ParameterError, builders, parse_groups
+from tengri import DEFAULT, FREE, Fixed, ParameterError, builders, parse_groups
 from tengri.config.exceptions import ConfigError
 from tengri.config.serialize import deserialize_config, serialize_config
 from tengri.parameters.groups import _CANONICAL_FIXED_DEFAULTS
@@ -52,13 +52,19 @@ class TestFixedDefaultPinsTheRegistryDefault:
 
     def test_per_param_met_delta(self):
         """The #412 met_logzsol pin: Fixed(DEFAULT) resolves to 0.0 (solar)."""
-        spec = parse_groups(met={"type": "delta", "logzsol": Fixed(DEFAULT)}, redshift=Fixed(0.1))
+        spec = parse_groups(
+            met={"type": "delta", "logzsol": Fixed(DEFAULT)},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )
         assert spec.get_distribution("met_logzsol").value == 0.0
 
     def test_wildcard_met_delta(self):
         """'all_params': Fixed(DEFAULT) pins every declared param at its registry default."""
         spec = parse_groups(
-            met={"type": "delta", "all_params": Fixed(DEFAULT)}, redshift=Fixed(0.1)
+            met={"type": "delta", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         expected = {"met_logzsol": 0.0, "met_alpha_fe": 0.0, "met_logzsol_scatter": 0.1}
         for name, value in expected.items():
@@ -88,7 +94,11 @@ class TestCanonicalTablePin:
     """
 
     def test_met_logzsol_pins_at_solar_not_midpoint(self):
-        spec = parse_groups(met={"type": "delta", "logzsol": Fixed(DEFAULT)}, redshift=Fixed(0.1))
+        spec = parse_groups(
+            met={"type": "delta", "logzsol": Fixed(DEFAULT)},
+            redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
+        )
         assert spec.get_distribution("met_logzsol").value == 0.0
         # And that literal 0.0 is exactly what the curated table says, not a
         # coincidence of the prior's shape.
@@ -148,11 +158,19 @@ class TestBareDefaultRaises:
 
     def test_per_param(self):
         with pytest.raises(ParameterError, match="Fixed\\(DEFAULT\\)"):
-            parse_groups(met={"type": "delta", "logzsol": DEFAULT}, redshift=Fixed(0.1))
+            parse_groups(
+                met={"type": "delta", "logzsol": DEFAULT},
+                redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
+            )
 
     def test_wildcard_slot(self):
         with pytest.raises(ParameterError, match="Fixed\\(DEFAULT\\)"):
-            parse_groups(met={"type": "delta", "all_params": DEFAULT}, redshift=Fixed(0.1))
+            parse_groups(
+                met={"type": "delta", "all_params": DEFAULT},
+                redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
+            )
 
     def test_top_level_redshift(self):
         with pytest.raises(ParameterError, match="Fixed\\(DEFAULT\\)"):
@@ -196,7 +214,7 @@ class TestSerialization:
         it must name the replacement, ``Fixed(DEFAULT)``.
         """
         with pytest.raises(ConfigError, match="the FIXED sentinel was removed"):
-            deserialize_config({"sfh": {"all_params": "FIXED"}})
+            deserialize_config({"sfh": {"type": ["dpl", "field"], "all_params": "FIXED"}})
 
 
 # ── (f) Builders ─────────────────────────────────────────────────────────

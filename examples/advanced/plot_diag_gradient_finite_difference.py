@@ -41,7 +41,7 @@ model = tengri.SEDModel.build(
     dust_emission={"type": "dale2014", "all_params": tengri.Fixed(tengri.DEFAULT)},
     neb={"type": "cue", "ionizing_combine": "per_age", "all_params": tengri.Fixed(tengri.DEFAULT)},
     # met_logzsol is free so the off-target reference point can perturb it.
-    met={"logzsol": tengri.Uniform(-2.0, 0.2)},
+    met={"type": "delta", "logzsol": tengri.Uniform(-2.0, 0.2)},
     redshift=tengri.FREE,
 )
 

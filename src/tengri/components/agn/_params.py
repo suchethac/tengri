@@ -55,11 +55,11 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         Uniform(0.0, 5.0, default=1.0),
         "AGN-to-stellar luminosity ratio (L_AGN / L_stellar_bol). Ranges to "
         "5.0, so it is a ratio and not a fraction, which is why it is no "
-        "longer called ``agn_frac`` (#1296). Used as a scalar "
+        "longer called ``agn_frac``. Used as a scalar "
         "multiplier on the composable runner output and as the AGN-to-stellar "
         "ratio in the non-parametric AGN path. Default 1.0 means 'use the "
         "configured AGN at full strength'; a wildcard ``'all_params': Fixed(DEFAULT)`` on an "
-        "AGN-configured group therefore yields a working AGN (closes #417). "
+        "AGN-configured group therefore yields a working AGN. "
         "Set explicitly to 0.0 to disable the AGN while keeping the rest of "
         "the agn config in place.",
         lambda lo, hi: lo >= 0,
@@ -107,15 +107,11 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "agn_torus_frac",
         Uniform(0.0, 1.0, default=0.5),
         "AGN torus covering factor: L_AGN / L_total in a configurable band "
-        "(CIGALE convention). Canonical name (Task 16, R17) -- the live kwarg "
-        "of seven composable torus blocks (fritz, nenkova, cat3d_wind, "
-        "two_temperature, simple, skirtor_agnfitter, ...) and, since R17, "
-        "SKIRTORTorus's own attribute too. Distinct from ``agn_ir_frac``, "
-        "which is the AGN share of the dust *IR* specifically (#1296). "
-        "``agn_band_frac`` (SKIRTORTorus's former, single-consumer name for "
-        "this exact same quantity -- the description above previously called "
-        "THIS name deprecated in ITS favor, backwards) is retired: nest under "
-        "``agn={'torus': {'torus_frac': ...}}``.",
+        "(CIGALE convention). Read by most composable torus "
+        "blocks, among them fritz, nenkova, cat3d_wind and silva04. "
+        "Distinct from ``agn_ir_frac``, which is the AGN share of the dust "
+        "*IR* specifically. Written ``agn={'torus': {'torus_frac': ...}}``; "
+        "the former name ``agn_band_frac`` is retired.",
         lambda lo, hi: lo >= 0 and hi <= 1,
         "must be in [0, 1]",
     ),
@@ -671,7 +667,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "Brown+2019 Table 4 tabulates W_bend in dex, so Lambda = 10**W_bend; two "
         "of its three fits (0.020, 0.010) fell below the old 0.1 floor, which cost "
         "up to 5.7% in shape. Upstream declares Lambda in nm, which it is not (it "
-        "divides a log ratio), and defaults to 10.0 -- the old upper bound (#2159).",
+        "divides a log ratio), and defaults to 10.0 -- the old upper bound.",
         lambda lo, hi: lo > 0,
         "must be > 0",
     ),
@@ -840,7 +836,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "CIGALE-faithful coupling: AGN dust IR fraction of the total "
         "(stellar + AGN) dust IR. This is CIGALE's ``fracAGN``; the tengri "
         "name says *which* fraction, since three other AGN normalizations "
-        "used to wear near-identical names (#1296). When > 0, the AGN "
+        "used to wear near-identical names. When > 0, the AGN "
         "component derives "
         "``agn_power = L_absorbed_stellar × ir_frac/(1-ir_frac)`` from "
         '``state.derived["L_absorbed"]`` (matches CIGALE '

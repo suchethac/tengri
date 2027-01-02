@@ -171,6 +171,7 @@ def test_flat_surface_matches_grammar():
         dust_tau_v=Fixed(1.6),
         dust_mu=Fixed(0.25),
         redshift=Fixed(1.0),
+        mean_sfh_type=["dpl", "field"],
     )
     assert flat.dust_parameterization == "tauv_mu"
     grammar = _tauv_mu_spec()
@@ -186,6 +187,7 @@ def test_flat_tauv_mu_refuses_native_depth_keys():
             dust_parameterization="tauv_mu",
             dust_tau_bc=Fixed(1.0),
             redshift=Fixed(1.0),
+            mean_sfh_type=["dpl", "field"],
         )
     assert _SUBSTR_TOTAL in str(exc.value)
     assert _SUBSTR_MU in str(exc.value)
@@ -197,6 +199,7 @@ def test_flat_native_refuses_tauv_mu_keys():
             dust_model="two_component",
             dust_tau_v=Fixed(1.0),
             redshift=Fixed(1.0),
+            mean_sfh_type=["dpl", "field"],
         )
 
 
@@ -206,6 +209,7 @@ def test_flat_unknown_parameterization_refused():
             dust_model="two_component",
             dust_parameterization="bogus",
             redshift=Fixed(1.0),
+            mean_sfh_type=["dpl", "field"],
         )
 
 
@@ -268,6 +272,7 @@ def test_chevallard13_refused_on_flat_law_bc():
             dust_law_bc="chevallard13",
             dust_law_diff="power_law",
             redshift=Fixed(1.0),
+            mean_sfh_type=["dpl", "field"],
         )
 
 
@@ -278,6 +283,7 @@ def test_chevallard13_refused_on_flat_single_component():
             dust_law_bc="chevallard13",
             dust_tau_v=Fixed(1.0),
             redshift=Fixed(1.0),
+            mean_sfh_type=["dpl", "field"],
         )
 
 

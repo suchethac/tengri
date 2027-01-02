@@ -144,7 +144,7 @@ def build(line_data, approx):
         # Free the SFH (normalization + shape), stellar metallicity, the dust
         # screen, and the gas conditions — the parameters a catalog fit solves for.
         sfh={"type": "dpl", "all_params": FREE},
-        met={"logzsol": Uniform(-1.5, 0.3)},
+        met={"type": "delta", "logzsol": Uniform(-1.5, 0.3)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

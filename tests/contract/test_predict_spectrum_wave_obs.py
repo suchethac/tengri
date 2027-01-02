@@ -150,7 +150,7 @@ def _spec_model_with_logzsol(ssp, logzsol):
             "all_params": Fixed(DEFAULT),
         },
         neb={"type": "none"},
-        met={"logzsol": Fixed(logzsol), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(logzsol), "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.5),
     )
 

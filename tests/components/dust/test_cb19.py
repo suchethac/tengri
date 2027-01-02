@@ -626,7 +626,7 @@ class TestParamSpec:
         """nebular='cb19' registers the standard neb_logU, neb_logZ_gas params."""
         from tengri.parameters.parameters import Parameters
 
-        spec = Parameters(nebular="cb19")
+        spec = Parameters(nebular="cb19", mean_sfh_type=["dpl", "field"])
         assert "neb_logU" in spec._param_registry
         assert "neb_logZ_gas" in spec._param_registry
 
@@ -634,7 +634,7 @@ class TestParamSpec:
         """nebular='cb19' registers neb_log_nH, neb_co, neb_dno, neb_hbfrac."""
         from tengri.parameters.parameters import Parameters
 
-        spec = Parameters(nebular="cb19")
+        spec = Parameters(nebular="cb19", mean_sfh_type=["dpl", "field"])
         for pname in ("neb_log_nH", "neb_co", "neb_dno", "neb_hbfrac"):
             assert pname in spec._param_registry, f"Missing param: {pname}"
 
@@ -643,7 +643,11 @@ class TestParamSpec:
         """nebular='cloudy' should NOT include the CB_19-specific extra params."""
         from tengri.parameters.parameters import Parameters
 
-        spec = Parameters(nebular="cloudy", cloudy_grid_path=str(self._CLOUDY_GRID))
+        spec = Parameters(
+            nebular="cloudy",
+            cloudy_grid_path=str(self._CLOUDY_GRID),
+            mean_sfh_type=["dpl", "field"],
+        )
         for pname in ("neb_log_nH", "neb_co", "neb_dno", "neb_hbfrac"):
             assert pname not in spec._param_registry, (
                 f"Param {pname} should not be in cloudy mode registry"
@@ -653,7 +657,7 @@ class TestParamSpec:
         """CB_19 params should have physically sensible default values."""
         from tengri.parameters.parameters import Fixed, Parameters
 
-        spec = Parameters(nebular="cb19")
+        spec = Parameters(nebular="cb19", mean_sfh_type=["dpl", "field"])
         defaults = spec._defaults
         assert isinstance(defaults["neb_log_nH"], Fixed)
         assert abs(float(defaults["neb_log_nH"].value) - 2.0) < 1e-6  # n_H=100

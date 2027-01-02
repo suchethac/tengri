@@ -102,7 +102,7 @@ def _build(convention, redshift, variant, z_band):
                 "age_gyr": Fixed(1.0),
                 "all_params": Fixed(DEFAULT),
             },
-            met={"logzsol": 0.0, "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": 0.0, "all_params": Fixed(DEFAULT)},
             neb={
                 "type": "cue",
                 "ionizing_combine": "per_age",

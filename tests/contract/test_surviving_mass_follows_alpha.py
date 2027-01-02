@@ -80,7 +80,7 @@ def _model(ssp, *, alpha_free=True):
     observation = tengri.Observation(
         photometry=tengri.Photometry.from_names(["sdss_g", "sdss_r"]),
     )
-    met = {"logzsol": Fixed(-0.3)}
+    met = {"type": "delta", "logzsol": Fixed(-0.3)}
     if alpha_free:
         met["alpha_fe"] = Uniform(-0.2, 0.6)
     return SEDModel.build(

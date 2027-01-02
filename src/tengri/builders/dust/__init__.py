@@ -108,7 +108,7 @@ def _discover_attenuation_params(dust_model: str) -> list[str]:
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        records = recipe_parameters(recipe, free_only=False)
+        records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     return sorted(
         short_form(rec.name, prefixes=_PREFIXES)
         for rec in records

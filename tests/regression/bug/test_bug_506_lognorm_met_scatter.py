@@ -74,7 +74,12 @@ def _model(scatter_dist):
             "log_total_mass": Fixed(10.0),
             "all_params": Fixed(DEFAULT),
         },
-        met={"logzsol": Fixed(0.0), "logzsol_scatter": scatter_dist, "all_params": Fixed(DEFAULT)},
+        met={
+            "type": "delta",
+            "logzsol": Fixed(0.0),
+            "logzsol_scatter": scatter_dist,
+            "all_params": Fixed(DEFAULT),
+        },
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",
@@ -120,7 +125,7 @@ def test_sigma_to_zero_recovers_delta_metallicity():
 
 def _fixed_met_model(scatter):
     """Model with a declared (or, for ``None``, undeclared) metallicity scatter."""
-    met = {"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)}
+    met = {"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)}
     if scatter is not None:
         met["logzsol_scatter"] = Fixed(scatter)
     return SEDModel.build(

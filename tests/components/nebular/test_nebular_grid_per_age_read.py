@@ -66,7 +66,7 @@ def _model(ssp, history, *, bands=_BANDS, line_fluxes=None):
             "age_bq_gyr": age_bq,
             "r_sfr": r_sfr,
         },
-        met={"logzsol": Uniform(-1.0, 0.2)},
+        met={"type": "delta", "logzsol": Uniform(-1.0, 0.2)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

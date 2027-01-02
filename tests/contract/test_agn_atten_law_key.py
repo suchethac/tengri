@@ -20,6 +20,7 @@ class TestAgNAttenLawKey:
             observation=simple_observation,
             agn={"type": "composable", "atten": {"law": "prevot_smc", "ebv": Uniform(0.0, 0.5)}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model.spec.agn_attenuation_block == "smc_prevot"
         assert "agn_ebv" in model.spec.free_params
@@ -32,6 +33,7 @@ class TestAgNAttenLawKey:
                 observation=simple_observation,
                 agn={"type": "composable", "atten": {"law": "nonexistent_law"}},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
         error_msg = str(exc_info.value)
         assert "law" in error_msg
@@ -44,6 +46,7 @@ class TestAgNAttenLawKey:
             observation=simple_observation,
             agn={"type": "composable", "atten": {"type": "polar_dust", "polar_ebv": 0.1}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model.spec.agn_attenuation_block == "polar_dust"
 
@@ -54,6 +57,7 @@ class TestAgNAttenLawKey:
             observation=simple_observation,
             agn={"type": "composable", "atten": {"type": "qsogen", "ebv": 0.1}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model.spec.agn_attenuation_block == "qsogen"
 
@@ -64,6 +68,7 @@ class TestAgNAttenLawKey:
             observation=simple_observation,
             agn={"type": "composable", "atten": {"type": "qsogen_smc"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model.spec.agn_attenuation_block == "qsogen_smc"
 
@@ -74,6 +79,7 @@ class TestAgNAttenLawKey:
             observation=simple_observation,
             agn={"type": "composable", "atten": {"type": "grahsp_biatten"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model.spec.agn_attenuation_block == "grahsp_biatten"
 
@@ -84,6 +90,7 @@ class TestAgNAttenLawKey:
             observation=simple_observation,
             agn={"type": "composable", "atten": {"type": "none"}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model.spec.agn_attenuation_block == "none"
 
@@ -95,6 +102,7 @@ class TestAgNAttenLawKey:
                 observation=simple_observation,
                 agn={"type": "composable", "atten": {"type": "smc_prevot"}},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
         error_msg = str(exc_info.value)
         # Error should mention the new form with law key
@@ -116,6 +124,7 @@ class TestAgNAttenLawKey:
                 },
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model.spec.agn_attenuation_block == "smc_prevot"
         assert "agn_ebv" in model.spec.free_params
@@ -133,6 +142,7 @@ class TestAgNAttenLawKey:
                 },
             },
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         assert model.spec.agn_attenuation_block == "smc_prevot"
         # Fixed params should not be in free_params
@@ -145,6 +155,7 @@ class TestAgNAttenLawKey:
             observation=simple_observation,
             agn={"type": "composable", "atten": {"law": "prevot_smc", "ebv": 0.1}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         groups = model.spec.to_groups()
         # Should emit law key, not type
@@ -161,6 +172,7 @@ class TestAgNAttenLawKey:
             observation=simple_observation,
             agn={"type": "composable", "atten": {"type": "polar_dust", "polar_ebv": 0.1}},
             redshift=Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
         )
         groups = model.spec.to_groups()
         assert "atten" in groups["agn"]
@@ -178,6 +190,7 @@ class TestAgNAttenLawKey:
         model = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             observation=simple_observation,
+            sfh={"type": ["dpl", "field"], "all_params": FREE},
             **original_groups,
         )
         groups = model.spec.to_groups()
@@ -216,6 +229,7 @@ class TestAgNAttenLawKey:
                 observation=simple_observation,
                 agn={"type": "composable", "atten": {"law": "prevot_smc", "type": "polar_dust"}},
                 redshift=Fixed(0.1),
+                sfh={"type": ["dpl", "field"], "all_params": FREE},
             )
         error_msg = str(exc_info.value)
         # Error must name both conflicting keys

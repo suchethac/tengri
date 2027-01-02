@@ -325,14 +325,14 @@ class TestParamSpecEvolvingMetallicity:
 
     def test_default_has_met_logzsol(self):
         """Default Parameters should have met_logzsol, not evolving params."""
-        spec = Parameters()
+        spec = Parameters(mean_sfh_type=["dpl", "field"])
         assert "met_logzsol" in spec.all_params
         assert "met_logzsol_0" not in spec.all_params
         assert "met_logzsol_final" not in spec.all_params
 
     def test_evolving_replaces_scalar(self):
         """evolving_metallicity=True should replace met_logzsol with two params."""
-        spec = Parameters(evolving_metallicity=True)
+        spec = Parameters(evolving_metallicity=True, mean_sfh_type=["dpl", "field"])
         assert "met_logzsol" not in spec.all_params
         assert "met_logzsol_0" in spec.all_params
         assert "met_logzsol_final" in spec.all_params
@@ -345,6 +345,7 @@ class TestParamSpecEvolvingMetallicity:
             evolving_metallicity=True,
             met_logzsol_0=Uniform(-3.0, -1.0),
             met_logzsol_final=Uniform(-1.0, 0.5),
+            mean_sfh_type=["dpl", "field"],
         )
         d0 = spec.get_distribution("met_logzsol_0")
         d1 = spec.get_distribution("met_logzsol_final")
@@ -353,7 +354,7 @@ class TestParamSpecEvolvingMetallicity:
 
     def test_sample_has_evolving_keys(self):
         """Sampling from evolving Parameters should produce the right keys."""
-        spec = Parameters(evolving_metallicity=True)
+        spec = Parameters(evolving_metallicity=True, mean_sfh_type=["dpl", "field"])
         params = spec.sample(jax.random.PRNGKey(0))
         assert "met_logzsol_0" in params
         assert "met_logzsol_final" in params
@@ -361,6 +362,6 @@ class TestParamSpecEvolvingMetallicity:
 
     def test_backward_compat_no_setting(self):
         """Omitting evolving_metallicity should give old behavior."""
-        spec = Parameters(met_logzsol=-0.3)
+        spec = Parameters(met_logzsol=-0.3, mean_sfh_type=["dpl", "field"])
         assert "met_logzsol" in spec.all_params
         assert spec.get_distribution("met_logzsol").is_fixed

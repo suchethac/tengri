@@ -49,6 +49,7 @@ def test_bogus_key_reported_without_grid_on_disk(monkeypatch, tmp_path):
                 "all_params": tengri.Fixed(tengri.DEFAULT),
             },
             redshift=tengri.Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
 
 
@@ -70,6 +71,7 @@ def test_valid_cloudy_group_still_raises_grid_message(monkeypatch, tmp_path):
                 "all_params": tengri.Fixed(tengri.DEFAULT),
             },
             redshift=tengri.Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )
 
 
@@ -93,4 +95,5 @@ def test_grid_present_unchanged(monkeypatch):
                 "all_params": tengri.Fixed(tengri.DEFAULT),
             },
             redshift=tengri.Fixed(0.1),
+            sfh={"type": ["dpl", "field"], "all_params": tengri.FREE},
         )

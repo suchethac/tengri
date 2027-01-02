@@ -83,7 +83,7 @@ def _build(neb, reprocessed_by=None, fdust_frac=0.0):
                 "all_params": Fixed(DEFAULT),
             },
             dust_attenuation=dust,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             neb=neb_group,
             redshift=Fixed(0.0),
         )

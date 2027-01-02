@@ -32,7 +32,7 @@ def _dust_emission_model_kwargs() -> dict:
     """Shared SFH / attenuation / dust emission build kwargs (mirrors
     tests/contract/test_dust_emission_umean_output.py)."""
     return dict(
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),

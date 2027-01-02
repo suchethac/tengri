@@ -38,8 +38,8 @@ Canonical names (short name alias in parentheses):
 References
 ----------
 
-- Bellstedt+2020 (arXiv:2005.11917): snorm, snorm_trunc parameterizations.
-- Robotham+2020 (arXiv:2002.06980): ProSpect SFH models including spline and burst variants.
+- Bellstedt+2020 (arXiv:2005.11917): snorm_trunc parameterization.
+- Robotham+2020 (arXiv:2002.06980): ProSpect SFH models including snorm, spline and burst variants.
 - Carnall+2018: double power law (BAGPIPES).
 - Zacharegkas+2025 (arXiv:2506.19919): triweight burst model.
 
@@ -911,7 +911,7 @@ def dpl_lookback(
     so ``tau`` is a turnover measured forward from the Big Bang. Here the
     argument is the stellar age itself, so ``peak`` is a turnover measured back
     from the epoch of observation. Reach for :func:`dpl` to compare with
-    BAGPIPES/Carnall; ``dpl`` remains the default double power law.
+    BAGPIPES/Carnall.
 
     **Sign of** :math:`\beta`. The second term carries a *negative* exponent
     here, as in Carnall et al. 2018 [1]_ and in :func:`dpl`. An interior peak

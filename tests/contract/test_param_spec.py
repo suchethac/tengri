@@ -13,8 +13,8 @@ from tengri.parameters.priors import Distribution, Fixed, Gaussian, Uniform
 
 
 class TestConstruction:
-    def test_default_is_dpl_field(self):
-        spec = Parameters()
+    def test_dpl_with_field_is_stochastic(self):
+        spec = Parameters(mean_sfh_type=["dpl", "field"])
         assert spec.mean_sfh_type == ["dpl", "field"]
         assert spec.stochastic is True
 
@@ -37,7 +37,7 @@ class TestConstruction:
         assert spec.n_grid == 256
 
     def test_shorthand_scalar(self):
-        spec = Parameters(dust_slope=-0.7)
+        spec = Parameters(dust_slope=-0.7, mean_sfh_type=["dpl", "field"])
         dist = spec.get_distribution("dust_slope")
         assert isinstance(dist, Fixed)
         assert dist.value == -0.7
@@ -54,18 +54,18 @@ class TestConstruction:
 
     def test_distribution_passthrough(self):
         g = Gaussian(-0.3, 0.2, lo=-2.0, hi=0.2)
-        spec = Parameters(met_logzsol=g)
+        spec = Parameters(met_logzsol=g, mean_sfh_type=["dpl", "field"])
         assert spec.get_distribution("met_logzsol") is g
 
     def test_defaults_applied(self):
-        spec = Parameters()
+        spec = Parameters(mean_sfh_type=["dpl", "field"])
         assert spec.all_params
         for name in spec.all_params:
             assert isinstance(spec.get_distribution(name), Distribution), name
 
     def test_invalid_param_name(self):
         with pytest.raises(ValueError, match="Unknown parameter"):
-            Parameters(bad_name=1.0)
+            Parameters(bad_name=1.0, mean_sfh_type=["dpl", "field"])
 
     def test_dpl_model(self):
         spec = Parameters(
@@ -108,13 +108,13 @@ class TestConstruction:
 
 class TestLegacyCompat:
     def test_legacy_stochastic_true(self):
-        spec = Parameters(stochastic=True)
+        spec = Parameters(stochastic=True, mean_sfh_type="dpl")
         assert spec.stochastic
         assert "field" in spec.mean_sfh_type
         assert "dpl" in spec.mean_sfh_type
 
     def test_legacy_stochastic_false(self):
-        spec = Parameters(stochastic=False)
+        spec = Parameters(stochastic=False, mean_sfh_type=["dpl", "field"])
         assert not spec.stochastic
         assert "field" not in spec.mean_sfh_type
         assert "dpl" in spec.mean_sfh_type
@@ -131,11 +131,11 @@ class TestValidation:
 
     def test_dust_tau_bc_nonnegative(self):
         with pytest.raises(ValueError, match="lo >= 0"):
-            Parameters(dust_tau_bc=Uniform(-0.5, 4.0))
+            Parameters(dust_tau_bc=Uniform(-0.5, 4.0), mean_sfh_type=["dpl", "field"])
 
     def test_redshift_nonnegative(self):
         with pytest.raises(ValueError, match="lo >= 0"):
-            Parameters(redshift=Uniform(-1.0, 6.0))
+            Parameters(redshift=Uniform(-1.0, 6.0), mean_sfh_type=["dpl", "field"])
 
     def test_validate_good_params_does_not_raise(self):
         spec = Parameters(
@@ -194,7 +194,7 @@ class TestProperties:
         assert spec.n_free >= 1
 
     def test_get_fixed_values(self):
-        spec = Parameters(dust_slope=-0.7, redshift=0.1)
+        spec = Parameters(dust_slope=-0.7, redshift=0.1, mean_sfh_type=["dpl", "field"])
         fixed = spec.get_fixed_values()
         assert fixed["dust_slope"] == -0.7
         assert fixed["redshift"] == 0.1
@@ -212,7 +212,7 @@ class TestProperties:
         assert d.lo == prior.lo
 
     def test_get_distribution_unknown(self):
-        spec = Parameters()
+        spec = Parameters(mean_sfh_type=["dpl", "field"])
         with pytest.raises(KeyError):
             spec.get_distribution("nonexistent")
 
@@ -252,7 +252,7 @@ class TestSampling:
 
     def test_sample_fixed_returns_value(self):
         """Fixed params are not in sample(); use get_fixed_values() instead (#2296)."""
-        spec = Parameters(dust_slope=-0.7)
+        spec = Parameters(dust_slope=-0.7, mean_sfh_type=["dpl", "field"])
         params = spec.sample(jax.random.PRNGKey(0))
         # dust_slope is Fixed, so it should NOT be in the sample
         assert "dust_slope" not in params

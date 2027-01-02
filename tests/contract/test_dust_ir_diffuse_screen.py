@@ -31,7 +31,7 @@ pytestmark = pytest.mark.contract
 
 def _sfh_met_kwargs() -> dict:
     return dict(
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),

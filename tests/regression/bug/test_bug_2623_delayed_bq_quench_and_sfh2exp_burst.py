@@ -36,7 +36,7 @@ class TestDelayedBqFullQuench:
     def test_r_sfr_zero_builds(self, ssp):
         model = SEDModel.build(
             ssp_data=ssp,
-            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             sfh={
                 "type": "delayed_bq",
                 "sfh_delayed_bq_tau_main_gyr": Fixed(2.0),

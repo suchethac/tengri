@@ -530,7 +530,7 @@ def _build(ssp, emission, *, redshift, approx=None):
         dust_emission=emission,
         neb={"type": "none"},
         redshift=redshift,
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+        met={"type": "delta", "logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         sfh={
             "type": "delayed",
             "tau_gyr": Fixed(1.0),
@@ -632,6 +632,7 @@ def test_direct_parameters_path_refuses_cmb_on_an_analytic_type(synthetic_ssp_wi
         dust_model="two_component",
         dust_ir_cmb=True,
         redshift=Fixed(4.0),
+        mean_sfh_type=["dpl", "field"],
     )
     with pytest.raises(ValueError, match="refusing to apply it twice"):
         SEDModel(spec, ssp_data=synthetic_ssp_wide)

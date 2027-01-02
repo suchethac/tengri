@@ -112,7 +112,7 @@ def _model(ssp, history, combine, approx):
             "age_bq_gyr": age_bq,
             "r_sfr": r_sfr,
         },
-        met={"logzsol": Fixed(0.0)},
+        met={"type": "delta", "logzsol": Fixed(0.0)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",

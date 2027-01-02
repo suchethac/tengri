@@ -464,10 +464,10 @@ from tengri.parameters.sentinels import FREE, DEFAULT
 groups = {'sfh': {'type': 'dpl', 'all_params': FREE}}
 
 # As explicit values
-groups = {'met': {'logzsol': Fixed(DEFAULT)}}
+groups = {'met': {'type': 'delta', 'logzsol': Fixed(DEFAULT)}}
 
 # Via Prior classes
-groups = {'redshift': Fixed(0.05), 'met': {'logzsol': Uniform(-1, 0)}}
+groups = {'redshift': Fixed(0.05), 'met': {'type': 'delta', 'logzsol': Uniform(-1, 0)}}
 ```
 
 ### Recipes module

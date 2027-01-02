@@ -98,7 +98,7 @@ def _model(ssp, observation, met, *, age_gyr=3.0, redshift=None, **extra):
             "age_gyr": Fixed(age_gyr),
             "log_total_mass": Fixed(10.0),
         },
-        met={"logzsol": Fixed(-0.3), **met},
+        met={"type": "delta", "logzsol": Fixed(-0.3), **met},
         redshift=redshift,
         neb={"type": "ssp"},
     )
@@ -259,7 +259,7 @@ def _approx_model(ssp, observation, met, approx, *, redshift=None, **extra):
             "age_gyr": Fixed(3.0),
             "log_total_mass": Fixed(10.0),
         },
-        met={"logzsol": Fixed(-0.3), **met},
+        met={"type": "delta", "logzsol": Fixed(-0.3), **met},
         redshift=redshift,
         neb={"type": "ssp"},
         approx=approx,
@@ -429,6 +429,7 @@ def test_evolving_on_the_3d_slab_is_refused_by_name(ssp4d, observation):
                 "log_total_mass": Fixed(10.0),
             },
             met={
+                "type": "delta",
                 "logzsol": Fixed(-0.3),
                 "alpha_fe_evolving": True,
                 "alpha_fe_old": Fixed(0.5),

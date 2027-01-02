@@ -65,7 +65,7 @@ def _discover_params(variant: str) -> tuple[list[str], dict[str, str]]:
     }
     if variant == "asada25":  # registered only when given, all three together
         recipe["igm"].update(dict.fromkeys(("log_nhi", "z_mid", "dz"), Fixed(DEFAULT)))
-    records = recipe_parameters(recipe, free_only=False)
+    records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     short_params: list[str] = []
     flag_map: dict[str, str] = {}
     for rec in records:

@@ -123,7 +123,7 @@ For a canonical Type-1 quasar at z=1, agn_log_lbol=12 (L_bol ≈ 10^45 erg/s), i
 
 ## References
 
-.. [1] Silva, L., Maiolino, R., & Granato, G. L. (2004). The nature of the Compton-thick AGN in NGC 1068 and implications for the cosmic X-ray background. MNRAS, 355, 973. arXiv:astro-ph/0403425.
+.. [1] Silva, L., Maiolino, R., & Granato, G. L. (2004). Connecting the cosmic infrared background to the X-ray background. MNRAS, 355, 973. arXiv:astro-ph/0403381.
 
 .. [2] Vanden Berk, D. E., et al. (2001). The Composite Quasar Spectrum. AJ, 122, 549. https://doi.org/10.1086/321167
 

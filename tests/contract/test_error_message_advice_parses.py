@@ -37,6 +37,7 @@ from pathlib import Path
 
 import pytest
 
+from tengri import FREE
 from tengri.parameters.groups import parse_groups
 from tengri.parameters.priors import Fixed
 from tengri.parameters.sentinels import DEFAULT
@@ -61,7 +62,13 @@ def _parse_snippet(name: str, value) -> None:
     block kept the law it named, which needs the result, not just the
     absence of an exception.
     """
-    return parse_groups(**{"redshift": Fixed(0.1), name: value})
+    return parse_groups(
+        **{
+            "sfh": {"type": ["dpl", "field"], "all_params": FREE},
+            "redshift": Fixed(0.1),
+            name: value,
+        }
+    )
 
 
 def _literal_eval_with_sentinels(expr: str) -> dict:
@@ -241,7 +248,7 @@ TRIGGERS = [
 @pytest.mark.parametrize("kwargs", TRIGGERS)
 def test_error_message_advice_is_itself_valid(kwargs) -> None:
     with pytest.raises((ValueError, TypeError)) as excinfo:
-        parse_groups(**kwargs)
+        parse_groups(**{"sfh": {"type": ["dpl", "field"], "all_params": FREE}, **kwargs})
 
     snippets = _dict_snippets(str(excinfo.value))
     assert snippets, (

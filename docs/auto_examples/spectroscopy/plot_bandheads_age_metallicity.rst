@@ -305,7 +305,7 @@ References
                 # ``met_logzsol`` is overridden below, so it must be free. A params-dict
                 # key the spec declared Fixed is refused. An undeclared ``met=`` group
                 # defaults the whole group to ``Fixed(DEFAULT)``. Bounds cover met_dex.
-                met={"logzsol": tengri.Uniform(-2.0, 0.5)},
+                met={"type": "delta", "logzsol": tengri.Uniform(-2.0, 0.5)},
                 redshift=Fixed(REDSHIFT),
                 observation=obs,
             )

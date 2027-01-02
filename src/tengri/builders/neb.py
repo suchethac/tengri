@@ -61,7 +61,7 @@ def _discover_params(variant: str) -> list[str]:
     }
     if introspect_variant == "cue":
         recipe["neb"]["ionizing_combine"] = "per_age"  # any combination has the same parameters
-    records = recipe_parameters(recipe, free_only=False)
+    records = recipe_parameters({"sfh": {"type": "dpl"}, **recipe}, free_only=False)
     return [
         short_form(rec.name, prefixes=_PREFIXES)
         for rec in records

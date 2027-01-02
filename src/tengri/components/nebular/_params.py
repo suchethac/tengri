@@ -549,8 +549,8 @@ SHOCK_PARAMS: tuple[ParamDeclaration, ...] = (
         "shock_log_density",
         Fixed(0.0),
         "Log10 pre-shock density in cm^-3; continuously interpolated "
-        "(triweight kernel, #2066); measured populated envelope [-2, 3] at "
-        "solar abundance (#2065)",
+        "(triweight kernel); measured populated envelope [-2, 3] at "
+        "solar abundance",
         free_prior=Uniform(
             -2.0, 3.0, "Log10 pre-shock density", units="log10(cm^-3)", default=0.0
         ),
@@ -567,7 +567,7 @@ SHOCK_PARAMS: tuple[ParamDeclaration, ...] = (
         "shock_b_over_sqrt_n",
         Fixed(1.0),
         "B/sqrt(n) in uG cm^(3/2) (MAPPINGS III) or absolute B in uG "
-        "(MAPPINGS V); continuously interpolated (triweight kernel, #2066)",
+        "(MAPPINGS V); continuously interpolated (triweight kernel)",
     ),
     ParamDeclaration(
         "shock_logZ_gas",
