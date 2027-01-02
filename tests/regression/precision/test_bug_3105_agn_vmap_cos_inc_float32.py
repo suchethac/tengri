@@ -73,7 +73,8 @@ def test_composable_agn_disc_vmap_over_cos_inc_matches_single_in_float32():
         )[1]["disc"]
 
     with jax.enable_x64(False):
-        mu = jnp.asarray([0.35, 0.7], dtype=jnp.float32)
+        # Both face the disc: the torus hides it entirely below cos(i) = 0.5.
+        mu = jnp.asarray([0.6, 0.7], dtype=jnp.float32)
         single = np.asarray(jax.jit(disc)(mu[0]))
         batched = np.asarray(jax.jit(jax.vmap(disc))(mu))[0]
 
