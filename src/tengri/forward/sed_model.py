@@ -10247,7 +10247,7 @@ class SEDModel(_ModelRuntime):
             transmission = jnp.ones((ssp_ages_yr.shape[0], pc.points.waves.shape[0]))
         else:
             transmission = dust.compute_transmission(
-                full_params, pc.points.waves, younger_fraction
+                full_params, pc.points.waves, younger_fraction, ssp_ages_yr
             )
 
         # No mass scale: every break and EW index is a ratio of window means, so
@@ -10533,6 +10533,7 @@ class SEDModel(_ModelRuntime):
                     full_params,
                     pc.points.waves,
                     stellar.compute_age_boundary_fractions(full_params),
+                    ssp_ages_yr,
                 )
             fluxes = measure_line_fluxes_from_window_lut(
                 met_joint,
