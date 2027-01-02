@@ -537,17 +537,23 @@ def split_rhat(chain: np.ndarray) -> float:
 def rhat(
     chains: dict[str, np.ndarray],
     exclude_prefixes: tuple[str, ...] = ("psd_xi",),
+    *,
+    exchangeable: bool = False,
 ) -> dict[str, float]:
     r"""Per-parameter split-:math:`\hat R`.
 
     Parameters
     ----------
     chains : dict
-        Parameter name → 1-D chain array (or 2-D array of multiple
-        chains).
+        Parameter name → 1-D chain array, or 2-D array of shape
+        ``(n_chain, n_draw)``. Every chain is halved, so chains that drift
+        together do not pass. [any units]
     exclude_prefixes : tuple of str, optional
         Parameter name prefixes to skip (default skips ``psd_xi`` GP
         latent fields).
+    exchangeable : bool, optional
+        If True, compare the rows of a 2-D array whole. For particle
+        populations, whose draws have no time order. Default False.
 
     Returns
     -------
@@ -571,7 +577,7 @@ def rhat(
         # frozen-chain guard treats as proof the chain moved (#1734, #1438).
         if _never_moved(a):
             continue
-        result[name] = split_rhat(a)
+        result[name] = split_rhat(halve_chains(a) if a.ndim == 2 and not exchangeable else a)
     return result
 
 
