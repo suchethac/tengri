@@ -113,7 +113,7 @@ import numpy as np
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri.components.lyc import lyc_shares
 from tengri.components.nebular._component_params import NEBULAR_STANDARD_PARAMS
-from tengri.components.nebular._constants import _LOG10_ZSUN, _LSUN_ERG
+from tengri.components.nebular._constants import _LOG10_ZSUN, _LSUN_ERG, MAX_NEB_LOG_AGE
 from tengri.components.nebular._params import (
     DEFAULT_NEB_FDUST_FRAC,
     DEFAULT_NEB_FESC,
@@ -628,7 +628,7 @@ class CloudyGridBackend(NebularBackendDefaults):
         # CLOUDY grid stops at ~20 Myr, but Q_H is non-negligible up to
         # ~100 Myr from post-AGB/HB stars. Beyond 100 Myr, Q_H drops
         # >6 orders of magnitude below peak: safe to ignore.
-        self._max_neb_log_age = 8.0  # log10(100 Myr in yr)
+        self._max_neb_log_age = MAX_NEB_LOG_AGE  # log10(100 Myr in yr)
 
         # Precompute triweight bin edges (static grid, avoids rebuilding in JIT)
         if grid_interp == "triweight":

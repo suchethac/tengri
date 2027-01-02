@@ -12,6 +12,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 
 from tengri.parameters.timing import timing_frac_params
+from tengri.utils.scale import FLOOR_TINY
 
 
 def _time_weighted_sfr(
@@ -38,8 +39,6 @@ def _time_weighted_sfr(
 # StellarSEDComponent does NOT inherit from SEDModelComponent, so
 # __init_subclass__ auto-collection is unavailable. Properties are
 # registered manually at module initialization.
-
-_TINY = 1e-30  # Floor for safe division
 
 # ─ Phase 1A: SFH group ─
 
@@ -96,7 +95,7 @@ def _ssfr_fn(state, params):
     log_mstar = jnp.asarray(state.derived["log_mstar"])
     stellar_mass_surviving = jnp.power(10.0, log_mstar)
     sfr_100myr = jnp.asarray(state.derived["sfr_100myr"])
-    return sfr_100myr / jnp.maximum(stellar_mass_surviving, _TINY)
+    return sfr_100myr / jnp.maximum(stellar_mass_surviving, FLOOR_TINY)
 
 
 def _mass_weighted_age_gyr_fn(state, params):
