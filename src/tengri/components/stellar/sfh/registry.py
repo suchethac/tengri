@@ -3674,6 +3674,9 @@ def resolve_sfh(
             # public parameter, so _build_component_kw's pub_to_internal
             # filtering never sees it and it is forwarded by name.
             kw_i["age_universe_yr"] = kw["age_universe_yr"]
+        if fn_i is periodic and "cell_mean" in kw:
+            # The light integral asks for cell means (#4773); not a declared parameter.
+            kw_i["cell_mean"] = kw["cell_mean"]
         return kw_i
 
     def member_knots_yr(kw):
