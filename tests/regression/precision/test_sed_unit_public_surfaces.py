@@ -220,7 +220,7 @@ def test_every_public_predict_function_is_unit_invariant(function_name, recipe):
     _compare_outputs(out_plain, out_forced, f"{function_name}[{recipe}]")
 
 
-POSTERIOR_CALLS = ("agn_fraction", "derived", "observables", "properties", "sed_components")
+POSTERIOR_CALLS = ("agn_fraction", "observables", "properties", "sed_components")
 POSTERIOR_SKIPPED = {
     "autocorrelation": "chain statistics, not an SED value",
     "autocorrelation_time": "chain statistics, not an SED value",
@@ -303,7 +303,7 @@ def test_every_public_posterior_method_is_classified():
 def test_posterior_methods_are_unit_invariant(name):
     """Posterior SED-derived values equal the unit-0 values under the forced unit.
 
-    A fresh posterior is built for each run because ``properties`` and ``derived`` cache per
+    A fresh posterior is built for each run because ``properties`` caches per
     instance. ``properties`` is a mapping, compared name by name.
     """
     model = _entry("star_forming_photometry")["model"]
